@@ -225,6 +225,9 @@ func contractRequest(t *testing.T, method, url, token, idempotency string, body 
 type contractChargePoint struct {
 	cp       ocpp16.ChargePoint
 	identity string
+	mu       sync.Mutex
+	// remoteStops records every RemoteStopTransaction transaction ID received.
+	remoteStops []int
 }
 
 func newContractChargePoint(t *testing.T, identity string) *contractChargePoint {
@@ -256,6 +259,12 @@ func (c *contractChargePoint) connect(t *testing.T, port int) {
 }
 
 func (c *contractChargePoint) stop() { c.cp.Stop() }
+
+func (c *contractChargePoint) receivedRemoteStops() []int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]int(nil), c.remoteStops...)
+}
 
 func (c *contractChargePoint) beginStart(t *testing.T, idTag string, meterStart int) {
 	t.Helper()
@@ -309,7 +318,10 @@ func (c *contractChargePoint) OnGetConfiguration(*core.GetConfigurationRequest) 
 func (c *contractChargePoint) OnRemoteStartTransaction(*core.RemoteStartTransactionRequest) (*core.RemoteStartTransactionConfirmation, error) {
 	return core.NewRemoteStartTransactionConfirmation(types.RemoteStartStopStatusAccepted), nil
 }
-func (c *contractChargePoint) OnRemoteStopTransaction(*core.RemoteStopTransactionRequest) (*core.RemoteStopTransactionConfirmation, error) {
+func (c *contractChargePoint) OnRemoteStopTransaction(request *core.RemoteStopTransactionRequest) (*core.RemoteStopTransactionConfirmation, error) {
+	c.mu.Lock()
+	c.remoteStops = append(c.remoteStops, request.TransactionId)
+	c.mu.Unlock()
 	return core.NewRemoteStopTransactionConfirmation(types.RemoteStartStopStatusAccepted), nil
 }
 func (c *contractChargePoint) OnReset(*core.ResetRequest) (*core.ResetConfirmation, error) {

@@ -576,6 +576,109 @@ func (s *PostgresStore) ListV1DispatchableStops(ctx context.Context, limit int) 
 	return workflows, rows.Err()
 }
 
+// v1StopRearmCandidate is the guard shared by the candidate scan and the
+// locked re-check. A workflow is re-armed only when its ambiguity predates the
+// charger's current connection, its transaction is still open, its delivery
+// budget is not spent, and no later transaction exists on the same connector
+// (the charger cannot still be running an older one there).
+const v1StopRearmCandidate = `w.state='AMBIGUOUS' AND t.completed_at IS NULL AND t.charger_ocpp_identity=$1 AND w.updated_at < $2 AND w.delivery_attempts < $3 AND NOT EXISTS (SELECT 1 FROM v1_transactions n WHERE n.charger_ocpp_identity=t.charger_ocpp_identity AND n.ocpp_connector_number=t.ocpp_connector_number AND n.hal_transaction_id<>t.hal_transaction_id AND n.created_at > t.created_at)`
+
+// RearmV1AmbiguousStops returns AMBIGUOUS stop workflows of one charger to
+// PERSISTED after that charger reconnected (ADR: owner-approved HAL exception
+// 2026-12-07). The ordinary state-gated claim still owns the physical send, and
+// the same OCPP transaction ID is sent again. Start commands and charger
+// operations are never re-armed.
+func (s *PostgresStore) RearmV1AmbiguousStops(ctx context.Context, chargerOCPPIdentity string, connectedAt time.Time, maxAttempts, limit int) ([]*V1StopWorkflow, error) {
+	if limit <= 0 || maxAttempts <= 0 || chargerOCPPIdentity == "" || connectedAt.IsZero() {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT w.hal_transaction_id::text FROM v1_stop_workflows w JOIN v1_transactions t ON t.hal_transaction_id=w.hal_transaction_id WHERE `+v1StopRearmCandidate+` ORDER BY w.updated_at,w.hal_transaction_id LIMIT $4`, chargerOCPPIdentity, connectedAt, maxAttempts, limit)
+	if err != nil {
+		return nil, err
+	}
+	var candidates []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		candidates = append(candidates, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	rearmed := make([]*V1StopWorkflow, 0, len(candidates))
+	for _, halID := range candidates {
+		changed := false
+		err := s.withV1StopLifecycleTransaction(ctx, func(tx *sql.Tx) error {
+			changed = false
+			// Same lock order as every other stop path: transaction, then workflow.
+			locked, err := s.lockV1StopLifecycleRows(ctx, tx, halID)
+			if err != nil {
+				return err
+			}
+			if locked.Transaction.CompletedAt != nil || locked.Workflow == nil || locked.Workflow.State != "AMBIGUOUS" {
+				return nil
+			}
+			var eligible bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM v1_stop_workflows w JOIN v1_transactions t ON t.hal_transaction_id=w.hal_transaction_id WHERE w.hal_transaction_id=$4 AND `+v1StopRearmCandidate+`)`, chargerOCPPIdentity, connectedAt, maxAttempts, halID).Scan(&eligible); err != nil || !eligible {
+				return err
+			}
+			const detail = "re-armed after charger reconnect"
+			if _, err := tx.ExecContext(ctx, `UPDATE v1_stop_workflows SET state='PERSISTED',last_error_category='rearmed',last_error_detail=$2,claimed_until=NULL,updated_at=NOW() WHERE hal_transaction_id=$1 AND state='AMBIGUOUS'`, halID, detail); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE v1_transactions SET stop_state='PERSISTED',updated_at=NOW() WHERE hal_transaction_id=$1 AND completed_at IS NULL`, halID); err != nil {
+				return err
+			}
+			commandRows, err := tx.QueryContext(ctx, `UPDATE v1_remote_commands SET state='PERSISTED',last_error_category='rearmed',last_error_detail=$2,claimed_until=NULL,updated_at=NOW() WHERE stop_workflow_transaction_id=$1 AND kind='STOP' AND state='AMBIGUOUS' RETURNING cms_command_id::text`, halID, detail)
+			if err != nil {
+				return err
+			}
+			var commandIDs []string
+			for commandRows.Next() {
+				var id string
+				if err := commandRows.Scan(&id); err != nil {
+					commandRows.Close()
+					return err
+				}
+				commandIDs = append(commandIDs, id)
+			}
+			if err := commandRows.Err(); err != nil {
+				commandRows.Close()
+				return err
+			}
+			commandRows.Close()
+			for _, commandID := range commandIDs {
+				command, err := s.getV1CommandWith(ctx, txByQueryer{tx}, commandID)
+				if err != nil {
+					return err
+				}
+				if err := s.insertV1FactTx(ctx, tx, "command.updated", command.HALCommandID, nil, command.UpdatedAt, v1CommandFact(command)); err != nil {
+					return err
+				}
+			}
+			changed = true
+			return nil
+		})
+		if err != nil {
+			return rearmed, err
+		}
+		if !changed {
+			continue
+		}
+		workflow, err := s.GetV1StopWorkflow(ctx, halID)
+		if err != nil {
+			return rearmed, err
+		}
+		rearmed = append(rearmed, workflow)
+	}
+	return rearmed, nil
+}
+
 func (s *PostgresStore) ListV1OverdueTransactions(ctx context.Context, now time.Time, limit int) ([]*V1Transaction, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT hal_transaction_id::text FROM v1_transactions WHERE completed_at IS NULL AND stop_deadline_at IS NOT NULL AND stop_deadline_at <= $1 ORDER BY stop_deadline_at LIMIT $2`, now, limit)
 	if err != nil {

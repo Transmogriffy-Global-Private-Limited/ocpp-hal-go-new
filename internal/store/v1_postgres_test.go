@@ -224,16 +224,23 @@ func TestV1PostgresStoreDurabilityAndRuntime(t *testing.T) {
 	if err != nil || completed.CompletedAt == nil || completed.MeterStopWh == nil || *completed.MeterStopWh != 21345 || completed.RawMeterStopWh == nil || *completed.RawMeterStopWh != 21344 || completed.MeterStopAdjustmentWh == nil || *completed.MeterStopAdjustmentWh != 1 || completed.MeterStopEvidence != string(v1MeterEvidenceQuantizationNormalized) || completed.OCPPStopReason != "Remote" || completed.RequestedStopInitiator != "ENERGY_LIMIT" {
 		t.Fatalf("completion=%#v err=%v", completed, err)
 	}
-	facts, err := s.ClaimV1Facts(ctx, now.Add(time.Minute), 20)
+	// The outbox is shared with earlier suites on the same database; claim
+	// enough to include this transaction's facts.
+	facts, err := s.ClaimV1Facts(ctx, now.Add(time.Minute), 1000)
 	if err != nil || len(facts) < 3 {
 		t.Fatalf("facts=%d err=%v", len(facts), err)
 	}
 	var completionPayload map[string]any
 	for _, fact := range facts {
 		if fact.FactType == "transaction.completed" {
-			if err := json.Unmarshal(fact.Payload, &completionPayload); err != nil {
+			var payload map[string]any
+			if err := json.Unmarshal(fact.Payload, &payload); err != nil {
 				t.Fatal(err)
 			}
+			if payload["hal_transaction_id"] != tx.HALTransactionID {
+				continue
+			}
+			completionPayload = payload
 			break
 		}
 	}

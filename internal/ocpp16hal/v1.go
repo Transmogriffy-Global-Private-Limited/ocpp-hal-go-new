@@ -14,7 +14,18 @@ import (
 )
 
 const v1ChargerOperationRecoveryBatch = 100
+
 const v1ChargerOperationFinalizationTimeout = 5 * time.Second
+
+// defaultV1StopRearmGrace lets a reconnecting charger flush its queued
+// StopTransaction before HAL re-sends a stop whose earlier delivery is unknown.
+const defaultV1StopRearmGrace = 30 * time.Second
+
+// v1StopRearmMaxAttempts bounds the physical RemoteStop sends of one workflow,
+// counting the first one, so a flapping charger cannot cause a retry storm.
+const v1StopRearmMaxAttempts = 5
+
+const v1StopRearmBatch = 100
 
 type v1ChargerOperationRecoveryStore interface {
 	ClaimV1ChargerOperationDelivery(context.Context, string) (*store.V1ChargerOperation, bool, error)
@@ -198,6 +209,7 @@ func (h *HAL) EnforceV1Deadlines(ctx context.Context) error {
 		return nil
 	}
 	h.retryRuntimeProjections(ctx)
+	h.rearmAmbiguousV1Stops(ctx)
 	transactions, err := h.v1Store.ListV1OverdueTransactions(ctx, time.Now().UTC(), 100)
 	if err != nil {
 		return err
@@ -216,6 +228,71 @@ func (h *HAL) EnforceV1Deadlines(ctx context.Context) error {
 		}
 	}
 	return h.DispatchPendingV1Stops(ctx)
+}
+
+// SetStopRearmGrace overrides how long a charger must stay connected before
+// its AMBIGUOUS stops are re-armed. Production keeps the 30-second default; a
+// non-positive value is ignored.
+func (h *HAL) SetStopRearmGrace(grace time.Duration) {
+	if grace > 0 {
+		h.stopRearmGrace = grace
+	}
+}
+
+// rearmAmbiguousV1Stops runs at most one successful re-arm pass per charger
+// connection, once that connection is older than the grace period. Re-armed
+// workflows are PERSISTED again and are sent by DispatchPendingV1Stops in the
+// same lifecycle pass through the ordinary state-gated claim. Only stops whose
+// ambiguity predates the current connection qualify, so a timeout on a live
+// connection waits for the next reconnect.
+func (h *HAL) rearmAmbiguousV1Stops(ctx context.Context) {
+	if h == nil || h.v1Store == nil || h.connections == nil {
+		return
+	}
+	now := time.Now().UTC()
+	for _, identity := range h.connections.identities() {
+		if ctx.Err() != nil {
+			return
+		}
+		record, connected := h.connections.current(identity)
+		if !connected || now.Sub(record.ConnectedAt) < h.v1StopRearmGrace() || h.stopRearmPassDone(identity, record.Generation) {
+			continue
+		}
+		workflows, err := h.v1Store.RearmV1AmbiguousStops(ctx, identity, record.ConnectedAt, v1StopRearmMaxAttempts, v1StopRearmBatch)
+		for _, workflow := range workflows {
+			h.logger.Info("re-armed ambiguous v1 stop after charger reconnect", "hal_transaction_id", workflow.HALTransactionID, "charge_point_id", identity, "delivery_attempts", workflow.DeliveryAttempts)
+			h.recordV1Trace(workflow.HALTransactionID, store.V1TraceEventInput{Source: "HAL", Target: "HAL", Category: "LIFECYCLE", Protocol: "POSTGRES", Phase: "STOPPING", Summary: "Stop re-armed after charger reconnect", OccurredAt: time.Now().UTC(), StateBefore: "AMBIGUOUS", StateAfter: "PERSISTED", Data: map[string]any{"delivery_attempts": workflow.DeliveryAttempts}})
+		}
+		if err != nil {
+			h.logger.Warn("failed to re-arm ambiguous v1 stops", "charge_point_id", identity, "error", err)
+			continue
+		}
+		if len(workflows) < v1StopRearmBatch {
+			h.markStopRearmPassDone(identity, record.Generation)
+		}
+	}
+}
+
+func (h *HAL) v1StopRearmGrace() time.Duration {
+	if h.stopRearmGrace > 0 {
+		return h.stopRearmGrace
+	}
+	return defaultV1StopRearmGrace
+}
+
+func (h *HAL) stopRearmPassDone(identity string, generation uint64) bool {
+	h.stopRearmMu.Lock()
+	defer h.stopRearmMu.Unlock()
+	return h.stopRearmDone[identity] == generation
+}
+
+func (h *HAL) markStopRearmPassDone(identity string, generation uint64) {
+	h.stopRearmMu.Lock()
+	defer h.stopRearmMu.Unlock()
+	if h.stopRearmDone == nil {
+		h.stopRearmDone = make(map[string]uint64)
+	}
+	h.stopRearmDone[identity] = generation
 }
 
 func v1DeadlineStopCause(source, legacyLimitType string) (string, string) {

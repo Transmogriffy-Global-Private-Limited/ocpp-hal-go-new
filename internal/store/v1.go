@@ -401,6 +401,7 @@ type V1Store interface {
 	MarkV1StopDelivery(context.Context, string, string, string, string) (*V1StopWorkflow, error)
 	RecoverV1StopDelivery(context.Context) error
 	ListV1DispatchableStops(context.Context, int) ([]*V1StopWorkflow, error)
+	RearmV1AmbiguousStops(context.Context, string, time.Time, int, int) ([]*V1StopWorkflow, error)
 	ListV1OverdueTransactions(context.Context, time.Time, int) ([]*V1Transaction, error)
 	ClaimV1Facts(context.Context, time.Time, int) ([]V1Fact, error)
 	MarkV1FactDelivery(context.Context, string, string, int, bool, bool, string, time.Time) error

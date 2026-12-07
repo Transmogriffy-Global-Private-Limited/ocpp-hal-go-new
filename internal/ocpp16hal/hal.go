@@ -40,6 +40,9 @@ type HAL struct {
 	pendingRuntime                          map[string]pendingRuntimeProjection
 	identityMu                              sync.RWMutex
 	wiredIdentity                           map[string]string
+	stopRearmGrace                          time.Duration
+	stopRearmMu                             sync.Mutex
+	stopRearmDone                           map[string]uint64
 }
 
 type pendingRuntimeProjection struct {
@@ -67,6 +70,8 @@ func New(registry *state.Registry, v1Store store.V1Store, logger *slog.Logger) *
 		cancelOperationRecovery:                 cancelOperationRecovery,
 		pendingRuntime:                          make(map[string]pendingRuntimeProjection),
 		wiredIdentity:                           make(map[string]string),
+		stopRearmGrace:                          defaultV1StopRearmGrace,
+		stopRearmDone:                           make(map[string]uint64),
 	}
 
 	h.cs.SetNewChargingStationValidationHandler(h.validateIncomingCharger)
