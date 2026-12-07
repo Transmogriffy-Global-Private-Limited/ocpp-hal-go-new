@@ -148,16 +148,18 @@ func TestV1ManualStopContractLifecycleAndFactDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 8; i++ {
+	// The worker deliberately claims one fact per pass, so drain until every
+	// expected type arrived (bounded) instead of assuming a fixed pass count.
+	expectedTypes := []string{
+		"charger.connection.updated", "connector.status.updated", "transaction.started",
+		"transaction.meter", "transaction.completed", "command.updated",
+	}
+	for i := 0; i < 200 && !receiver.hasTypes(expectedTypes...); i++ {
 		if err := worker.RunOnce(ctx); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	receiver.requireTypes(t,
-		"charger.connection.updated", "connector.status.updated", "transaction.started",
-		"transaction.meter", "transaction.completed", "command.updated",
-	)
+	receiver.requireTypes(t, expectedTypes...)
 
 	for _, path := range []string{
 		"/v1/remote-commands?cms_command_id=" + ids.StartCommandID,
@@ -406,6 +408,17 @@ func newFactReceiver(t *testing.T, token string) *factReceiver {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	return receiver
+}
+
+func (r *factReceiver) hasTypes(types ...string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, factType := range types {
+		if r.types[factType] == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *factReceiver) requireTypes(t *testing.T, types ...string) {

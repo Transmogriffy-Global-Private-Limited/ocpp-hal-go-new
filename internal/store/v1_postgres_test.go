@@ -133,7 +133,7 @@ func TestV1PostgresStoreDurabilityAndRuntime(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	energy, duration := int64(9000), int64(3600)
-	commandInput := V1StartCommandInput{CMSCommandID: NewUUIDString(), RequestDigest: "command-digest", CPOID: input.CPOID, CustomerID: NewUUIDString(), CorrelationID: "test-correlation", CMSStartIntentID: NewUUIDString(), CMSChargerID: input.CMSChargerID, CMSConnectorID: input.Connectors[0].CMSConnectorID, ChargerOCPPIdentity: input.ChargerOCPPIdentity, OCPPConnectorNumber: 1, IDTag: "appv1_" + NewUUIDString()[:12], CredentialExpiresAt: now.Add(time.Minute), CommandExpiresAt: now.Add(2 * time.Minute), EnergyLimitWh: &energy, MaxDurationSeconds: &duration}
+	commandInput := V1StartCommandInput{CMSCommandID: NewUUIDString(), RequestDigest: "command-digest", CPOID: input.CPOID, CustomerID: NewUUIDString(), CorrelationID: "test-correlation", CMSStartIntentID: NewUUIDString(), CMSChargerID: input.CMSChargerID, CMSConnectorID: input.Connectors[0].CMSConnectorID, ChargerOCPPIdentity: input.ChargerOCPPIdentity, OCPPConnectorNumber: 1, IDTag: "appv1_" + NewUUIDString()[:12], CredentialExpiresAt: now.Add(time.Minute), CommandExpiresAt: now.Add(2 * time.Minute), LimitType: "ENERGY", EnergyLimitWh: &energy, EnergyLimitSource: "CUSTOMER_ENERGY", MaxDurationSeconds: &duration, DurationLimitSource: "CUSTOMER_TIME"}
 	type commandResult struct {
 		command *V1RemoteCommand
 		existed bool
