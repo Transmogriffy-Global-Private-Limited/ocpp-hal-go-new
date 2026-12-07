@@ -269,8 +269,11 @@ only exposes the authenticated v1 service boundary.
   ID, and nonnegative meter. Completion rejects meter rollback, pre-start or
   implausible timestamps, and conflicting duplicate evidence before a durable
   completed state or fact can exist. Stop workflows in `PERSISTED` state are
-  drained at startup and periodically; attempted/ambiguous workflows are never
-  replayed. This source change requires migration `008` and has not been
+  drained at startup and periodically; attempted workflows are never
+  replayed. Since 2026-12-07 an `AMBIGUOUS` stop is re-armed to `PERSISTED`
+  once its charger has been reconnected for 30 s (open transaction, ambiguity
+  before this connection, under 5 attempts, no later transaction on the
+  connector); see the contract's stop re-arm section. This source change requires migration `008` and has not been
   deployed or applied to a database.
 
 - The v1 HTTP boundary now requires canonical nonzero UUIDs for mutation

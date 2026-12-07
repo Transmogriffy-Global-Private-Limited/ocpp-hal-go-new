@@ -1,5 +1,20 @@
 # AI-assisted changelog
 
+## 2026-12-07 - Re-send stuck stops after reconnect; two baseline fixes (source only)
+
+- `AMBIGUOUS` stop workflows are re-armed to `PERSISTED` once per charger
+  connection after it has been connected for 30 s, when the transaction is
+  open, the ambiguity predates the connection, fewer than 5 attempts were
+  made and no later transaction exists on the connector. Linked STOP commands
+  return to `PERSISTED` with a `command.updated` fact; the normal claim re-sends
+  the same OCPP transaction ID. No migration or HTTP/fact schema change.
+- A periodic one-Wh meter rollback is again counted without becoming the
+  latest meter (no regressive `transaction.meter` fact), as documented on
+  2026-08-21. The TriggerMessage follow-on window insert now types its time
+  parameter, so the accepted trace is stored on PostgreSQL.
+- Repaired drifted Postgres test fixtures. Full suite green on fresh PG19 and
+  PG17 with `TZ=Asia/Kolkata`. Not yet deployed to VPS2.
+
 ## 2026-09-21 - Converge only definitely unattempted charger operations (source only)
 
 - Added startup conversion of HAL charger operations from

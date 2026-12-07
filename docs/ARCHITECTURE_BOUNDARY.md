@@ -69,7 +69,10 @@ outside this work.
 - HAL persists a durable remote command before transmitting RemoteStart or
   RemoteStop. Duplicate CMS command identity resolves to that same command, not
   a new OCPP dispatch. Timeout after delivery is ambiguous and requires
-  reconciliation.
+  reconciliation. Decided 2026-12-07: an ambiguous RemoteStop (never a
+  RemoteStart or charger operation) is re-sent with the same OCPP transaction
+  ID after the charger reconnects, under the guards in the contract's stop
+  re-arm section.
 - CMS to HAL is synchronous authenticated HTTP command/query. HAL to CMS is
   durable-outbox-backed authenticated HTTP delivery of versioned HAL facts with
   fact identity, dedupe, retry, and reconciliation. No v1 broker is introduced.

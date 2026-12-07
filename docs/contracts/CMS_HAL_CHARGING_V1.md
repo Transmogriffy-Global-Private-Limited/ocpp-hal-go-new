@@ -150,7 +150,7 @@ and resulting HAL transaction correlation when materialized.
 | `DELIVERY_ATTEMPTED` | HAL attempted OCPP transmission and awaits an outcome. | Missing response becomes `AMBIGUOUS`. |
 | `OCPP_ACCEPTED` | Charger accepted RemoteStart/RemoteStop. | Never proves start/completion. |
 | `OCPP_REJECTED` | Charger explicitly rejected the command. | Contradictory later fact requires reconciliation. |
-| `AMBIGUOUS` | Delivery timeout, lost response, or uncertain outcome. | Query/reconcile; a controlled retry is the same command only. |
+| `AMBIGUOUS` | Delivery timeout, lost response, or uncertain outcome. | Query/reconcile; a controlled retry is the same command only. For STOP only, HAL re-arms it to `PERSISTED` (see Stop re-arm on reconnect). |
 | `EXPIRED` | Command became ineligible before a safe result. | It cannot be automatically revived. |
 | `SUPERSEDED` | State advanced and this command/retry must no longer dispatch. | Stale retries stop. |
 | `MATERIALIZED` | A resulting HAL transaction is correlated. | It records protocol truth, not CMS business completion. |
@@ -841,6 +841,7 @@ process, and startup resets any unreconciled durable connection state to
 | HAL unavailable to CMS | CMS preserves intent/hold and retries/reconciles same command identity; it does not create a fresh command. |
 | RemoteStop ack with no StopTransaction | Session remains active/reconciliation-required. HAL retains controlled stop/recovery awaiting protocol truth. |
 | Stale stop retry | HAL revalidates and marks it superseded/prevents dispatch after state advanced. |
+| RemoteStop failed while the charger was offline, timed out, or HAL restarted mid-send | The stop workflow is `AMBIGUOUS`. Once that charger has been connected for 30 s, HAL re-arms it (stop re-arm on reconnect, below) and re-sends the same OCPP transaction ID through the normal claim. |
 | Charger reconnect with open transaction | HAL restores/reconciles transaction truth. CMS never bills/closes from connection status. |
 | Stale disconnect | HAL generation guard suppresses it before it changes connection state or marks connector status stale. |
 | Delayed/out-of-order connection or connector status fact | CMS stores receipt evidence but applies operational state only when the relevant HAL sequence advances. |
@@ -1011,3 +1012,24 @@ The following remain deliberately not fixed or not yet implemented:
   constants.
 
 No implementation may present an open item as approved architecture.
+
+## Stop re-arm on reconnect
+
+Decided 2026-12-07 (owner-approved HAL exception, CMS ADR 0018 rule 23).
+A stop workflow is the only `AMBIGUOUS` object HAL ever sends again. Once per
+charger connection, after that connection is 30 seconds old, HAL returns that
+charger's `AMBIGUOUS` stop workflows to `PERSISTED` when all hold:
+
+- the transaction has no `completed_at`;
+- the workflow became `AMBIGUOUS` before the current connection started;
+- fewer than 5 RemoteStop delivery attempts were made;
+- no later transaction exists on the same charger connector.
+
+Each linked CMS STOP command returns to `PERSISTED` and HAL emits
+`command.updated` with that state. The ordinary state-gated claim then sends
+`RemoteStopTransaction` with the same OCPP transaction ID; a `StopTransaction`
+that arrives first still completes the transaction and nothing is sent. A
+`Rejected` reply leaves `OCPP_REJECTED`, which is not re-armed. Start commands
+and charger operations are never re-armed. CMS treats `PERSISTED`,
+`AMBIGUOUS` and `OCPP_ACCEPTED` alike: the session stays `STOP_PENDING` until
+`transaction.completed`.

@@ -125,6 +125,9 @@ Completed in this slice:
   Migration 017 adds a backfilled terminal-completion key ledger so new
   `transaction.completed` facts are one logical fact per HAL transaction
   without deleting historical outbox evidence.
+- AMBIGUOUS stop re-arm on reconnect (owner-approved 2026-12-07, CMS ADR 0018
+  rule 23) is implemented in source: see
+  `docs/work/active/WI-20261207-stop-rearm-on-reconnect.md`. Not yet deployed.
 
 ## Next Approved Work
 
