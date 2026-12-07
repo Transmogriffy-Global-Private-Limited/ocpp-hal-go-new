@@ -272,8 +272,13 @@ func (s *PostgresStore) UpdateV1TelemetryForOCPP(ctx context.Context, identity s
 			classification, classifyErr := classifyV1MeterEvidence(meterStart, &latest.Int64, meterWh)
 			if classifyErr != nil || classification.Class != v1MeterEvidenceQuantizationNormalized {
 				acceptEnergy = false
-			} else if _, err := tx.ExecContext(ctx, `UPDATE v1_transactions SET meter_quantization_anomaly_count=meter_quantization_anomaly_count+1,updated_at=NOW() WHERE hal_transaction_id=$1`, halID); err != nil {
-				return nil, result, err
+			} else {
+				// A periodic one-Wh register rollback is counted as evidence but never
+				// regresses the authoritative meter or emits a regressive fact.
+				acceptEnergy = false
+				if _, err := tx.ExecContext(ctx, `UPDATE v1_transactions SET meter_quantization_anomaly_count=meter_quantization_anomaly_count+1,updated_at=NOW() WHERE hal_transaction_id=$1`, halID); err != nil {
+					return nil, result, err
+				}
 			}
 		}
 		if acceptEnergy {

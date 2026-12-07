@@ -213,7 +213,7 @@ func (s *PostgresStore) AppendV1AcceptedTriggerMessageTrace(ctx context.Context,
 	if err := s.appendV1TraceEventTx(ctx, tx, traceID, input); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO v1_trigger_message_follow_on_windows (trace_id,expected_message,charger_ocpp_identity,ocpp_connector_number,accepted_at,deadline_at) SELECT trace_id,$2,charger_ocpp_identity,ocpp_connector_number,$3,$3+INTERVAL '60 seconds' FROM v1_charging_traces WHERE trace_id=$1::uuid ON CONFLICT (trace_id) DO NOTHING`, traceID, requestedMessage, input.OccurredAt.UTC())
+	result, err := tx.ExecContext(ctx, `INSERT INTO v1_trigger_message_follow_on_windows (trace_id,expected_message,charger_ocpp_identity,ocpp_connector_number,accepted_at,deadline_at) SELECT trace_id,$2,charger_ocpp_identity,ocpp_connector_number,$3::timestamptz,$3::timestamptz+INTERVAL '60 seconds' FROM v1_charging_traces WHERE trace_id=$1::uuid ON CONFLICT (trace_id) DO NOTHING`, traceID, requestedMessage, input.OccurredAt.UTC())
 	if err != nil {
 		return err
 	}
