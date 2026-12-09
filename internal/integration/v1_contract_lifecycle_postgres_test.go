@@ -228,6 +228,14 @@ type contractChargePoint struct {
 	mu       sync.Mutex
 	// remoteStops records every RemoteStopTransaction transaction ID received.
 	remoteStops []int
+	// rejectRemoteStops makes the charge point answer RemoteStop with Rejected.
+	rejectRemoteStops bool
+}
+
+func (c *contractChargePoint) setRejectRemoteStops(reject bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rejectRemoteStops = reject
 }
 
 func newContractChargePoint(t *testing.T, identity string) *contractChargePoint {
@@ -321,7 +329,11 @@ func (c *contractChargePoint) OnRemoteStartTransaction(*core.RemoteStartTransact
 func (c *contractChargePoint) OnRemoteStopTransaction(request *core.RemoteStopTransactionRequest) (*core.RemoteStopTransactionConfirmation, error) {
 	c.mu.Lock()
 	c.remoteStops = append(c.remoteStops, request.TransactionId)
+	reject := c.rejectRemoteStops
 	c.mu.Unlock()
+	if reject {
+		return core.NewRemoteStopTransactionConfirmation(types.RemoteStartStopStatusRejected), nil
+	}
 	return core.NewRemoteStopTransactionConfirmation(types.RemoteStartStopStatusAccepted), nil
 }
 func (c *contractChargePoint) OnReset(*core.ResetRequest) (*core.ResetConfirmation, error) {

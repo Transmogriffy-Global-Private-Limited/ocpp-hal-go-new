@@ -297,6 +297,9 @@ type V1StopWorkflow struct {
 	CreatedAt              time.Time
 	UpdatedAt              time.Time
 	CompletedAt            *time.Time
+	// Rearmed is not stored: it reports that this call returned an
+	// OCPP_REJECTED workflow to PERSISTED.
+	Rearmed bool
 }
 
 type V1Fact struct {

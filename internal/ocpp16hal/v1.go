@@ -216,12 +216,15 @@ func (h *HAL) EnforceV1Deadlines(ctx context.Context) error {
 	}
 	for _, transaction := range transactions {
 		initiator, reason := v1DeadlineStopCause(transaction.DurationLimitSource, transaction.LimitType)
-		_, created, err := h.v1Store.EnsureV1StopWorkflow(ctx, transaction.HALTransactionID, initiator, reason)
+		workflow, created, err := h.v1Store.EnsureV1StopWorkflow(ctx, transaction.HALTransactionID, initiator, reason)
 		if err != nil {
 			return err
 		}
 		if created {
 			h.recordV1Trace(transaction.HALTransactionID, store.V1TraceEventInput{Source: "HAL", Target: "HAL", Category: "LIFECYCLE", Protocol: "POSTGRES", Phase: "STOPPING", Summary: "Automatic stop condition reached", OccurredAt: time.Now().UTC(), Data: map[string]any{"reason": reason}})
+		}
+		if workflow != nil && workflow.Rearmed {
+			h.recordV1StopRearmedAfterRejection(workflow)
 		}
 		if _, err := h.DispatchV1Stop(ctx, transaction.HALTransactionID); err != nil && !errors.Is(err, store.ErrV1DeliveryNotReady) {
 			h.logger.Warn("failed to dispatch overdue v1 stop", "hal_transaction_id", transaction.HALTransactionID, "error", err)
@@ -271,6 +274,13 @@ func (h *HAL) rearmAmbiguousV1Stops(ctx context.Context) {
 			h.markStopRearmPassDone(identity, record.Generation)
 		}
 	}
+}
+
+// recordV1StopRearmedAfterRejection records, for diagnostics only, that a
+// rejected stop was returned to PERSISTED by a new stop reason (1.3b).
+func (h *HAL) recordV1StopRearmedAfterRejection(workflow *store.V1StopWorkflow) {
+	h.logger.Info("re-armed rejected v1 stop", "hal_transaction_id", workflow.HALTransactionID, "delivery_attempts", workflow.DeliveryAttempts)
+	h.recordV1Trace(workflow.HALTransactionID, store.V1TraceEventInput{Source: "HAL", Target: "HAL", Category: "LIFECYCLE", Protocol: "POSTGRES", Phase: "STOPPING", Summary: "Stop re-armed after charger rejection", OccurredAt: time.Now().UTC(), StateBefore: "OCPP_REJECTED", StateAfter: "PERSISTED", Data: map[string]any{"delivery_attempts": workflow.DeliveryAttempts}})
 }
 
 func (h *HAL) v1StopRearmGrace() time.Duration {
@@ -337,6 +347,9 @@ func (h *HAL) HandleV1MeterValues(chargePointID string, request *core.MeterValue
 		h.registry.ApplyMeterValue(chargePointID, request.ConnectorId, ptrInt64(transaction.OCPPTransactionID), float64(*telemetry.EnergyWh))
 		workflow, workflowErr := h.v1Store.GetV1StopWorkflow(context.Background(), transaction.HALTransactionID)
 		if workflowErr == nil && workflow.State == "PERSISTED" {
+			if workflow.LastErrorDetail == store.V1StopRearmedAfterRejectionDetail {
+				h.recordV1StopRearmedAfterRejection(workflow)
+			}
 			if workflow.DeliveryAttempts == 0 && automaticV1StopInitiator(workflow.RequestedStopInitiator) {
 				h.recordV1Trace(transaction.HALTransactionID, store.V1TraceEventInput{Source: "HAL", Target: "HAL", Category: "LIFECYCLE", Protocol: "POSTGRES", Phase: "STOPPING", Summary: "Automatic stop condition reached", OccurredAt: time.Now().UTC(), Data: map[string]any{"reason": workflow.RequestedStopReason}})
 			}

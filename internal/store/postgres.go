@@ -17,6 +17,8 @@ import (
 
 type PostgresStore struct {
 	db *sql.DB
+	// stopRejectRetryAfter overrides DefaultV1StopRejectRetryAfter in tests.
+	stopRejectRetryAfter time.Duration
 }
 
 func NewPostgresStore(cfg config.Config) (*PostgresStore, error) {

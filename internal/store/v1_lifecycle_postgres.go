@@ -319,7 +319,7 @@ func (s *PostgresStore) UpdateV1TelemetryForOCPP(ctx context.Context, identity s
 		// so this path retains transaction -> workflow -> facts ordering.
 		if current.EnergyLimitWh != nil && *current.LatestMeterWh-current.MeterStartWh >= *current.EnergyLimitWh {
 			initiator, reason := v1EnergyStopCause(current.EnergyLimitSource, current.LimitType)
-			if _, _, err := s.ensureV1StopWorkflowTx(ctx, tx, current, initiator, reason); err != nil {
+			if _, _, err := s.ensureV1StopWorkflowTx(ctx, tx, current, initiator, reason, false); err != nil {
 				return nil, result, err
 			}
 		}
@@ -362,14 +362,54 @@ func (s *PostgresStore) UpdateV1Meter(ctx context.Context, halID string, ocppID,
 	return updated, err
 }
 
-func (s *PostgresStore) ensureV1StopWorkflowTx(ctx context.Context, tx *sql.Tx, t *V1Transaction, initiator, reason string) (*V1StopWorkflow, bool, error) {
+// DefaultV1StopRejectRetryAfter is how long an automatic stop condition (a
+// meter cap or the duration deadline) waits after a charger's Rejected reply
+// before it re-arms the stop (owner decision 2026-12-09, follow-up 1.3b).
+const DefaultV1StopRejectRetryAfter = 60 * time.Second
+
+// V1StopAutoRetryMaxAttempts bounds the RemoteStop sends, counting the first,
+// that automatic stop conditions may cause. An explicit CMS stop request is
+// a deliberate action and is not bounded by it.
+const V1StopAutoRetryMaxAttempts = 5
+
+// V1StopRearmedAfterRejectionDetail marks a workflow returned to PERSISTED
+// after the charger rejected an earlier RemoteStop.
+const V1StopRearmedAfterRejectionDetail = "re-armed after charger rejection"
+
+// SetStopRejectRetryAfter overrides how long automatic stop conditions wait
+// after a rejection. Production keeps the default; a non-positive value is
+// ignored.
+func (s *PostgresStore) SetStopRejectRetryAfter(d time.Duration) {
+	if d > 0 {
+		s.stopRejectRetryAfter = d
+	}
+}
+
+func (s *PostgresStore) v1StopRejectRetryAfter() time.Duration {
+	if s.stopRejectRetryAfter > 0 {
+		return s.stopRejectRetryAfter
+	}
+	return DefaultV1StopRejectRetryAfter
+}
+
+// ensureV1StopWorkflowTx returns the transaction's one stop workflow, creating
+// it when absent. A workflow the charger answered with Rejected is returned
+// to PERSISTED so the ordinary state-gated claim sends RemoteStop again with
+// the same OCPP transaction ID: at once for an explicit CMS stop request, and
+// for an automatic condition only once the rejection is older than the retry
+// delay and fewer than V1StopAutoRetryMaxAttempts sends were made. Earlier
+// CMS commands keep their own OCPP_REJECTED answer.
+func (s *PostgresStore) ensureV1StopWorkflowTx(ctx context.Context, tx *sql.Tx, t *V1Transaction, initiator, reason string, explicit bool) (*V1StopWorkflow, bool, error) {
 	// Callers must hold the transaction row lock before this second workflow
 	// lock. That invariant prevents the RemoteStop-acceptance path and the
 	// charger StopTransaction path from taking their shared rows in reverse.
 	workflow := &V1StopWorkflow{}
 	err := tx.QueryRowContext(ctx, `SELECT hal_transaction_id::text,requested_stop_initiator,requested_stop_reason,state,delivery_attempts,COALESCE(last_ocpp_result,''),COALESCE(last_error_category,''),COALESCE(last_error_detail,''),created_at,updated_at,completed_at FROM v1_stop_workflows WHERE hal_transaction_id=$1 FOR UPDATE`, t.HALTransactionID).Scan(&workflow.HALTransactionID, &workflow.RequestedStopInitiator, &workflow.RequestedStopReason, &workflow.State, &workflow.DeliveryAttempts, &workflow.LastOCPPResult, &workflow.LastErrorCategory, &workflow.LastErrorDetail, &workflow.CreatedAt, &workflow.UpdatedAt, &workflow.CompletedAt)
 	if err == nil {
-		return workflow, false, nil
+		if workflow.State != "OCPP_REJECTED" || t.CompletedAt != nil {
+			return workflow, false, nil
+		}
+		return s.rearmRejectedV1StopTx(ctx, tx, workflow, explicit)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, false, err
@@ -388,6 +428,29 @@ func (s *PostgresStore) ensureV1StopWorkflowTx(ctx context.Context, tx *sql.Tx, 
 	return &V1StopWorkflow{HALTransactionID: t.HALTransactionID, RequestedStopInitiator: initiator, RequestedStopReason: reason, State: "PERSISTED"}, true, nil
 }
 
+// rearmRejectedV1StopTx runs under the caller's transaction and workflow row
+// locks. The age and attempt guards are evaluated in SQL on the database clock
+// that wrote updated_at.
+func (s *PostgresStore) rearmRejectedV1StopTx(ctx context.Context, tx *sql.Tx, workflow *V1StopWorkflow, explicit bool) (*V1StopWorkflow, bool, error) {
+	result, err := tx.ExecContext(ctx, `UPDATE v1_stop_workflows SET state='PERSISTED',last_error_category='rearmed',last_error_detail=$2,claimed_until=NULL,updated_at=NOW() WHERE hal_transaction_id=$1 AND state='OCPP_REJECTED' AND ($3 OR (delivery_attempts < $4 AND updated_at <= NOW() - make_interval(secs => $5)))`, workflow.HALTransactionID, V1StopRearmedAfterRejectionDetail, explicit, V1StopAutoRetryMaxAttempts, s.v1StopRejectRetryAfter().Seconds())
+	if err != nil {
+		return nil, false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return nil, false, err
+	}
+	if count != 1 {
+		return workflow, false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE v1_transactions SET stop_state='PERSISTED',updated_at=NOW() WHERE hal_transaction_id=$1 AND completed_at IS NULL`, workflow.HALTransactionID); err != nil {
+		return nil, false, err
+	}
+	rearmed := *workflow
+	rearmed.State, rearmed.LastErrorCategory, rearmed.LastErrorDetail, rearmed.Rearmed = "PERSISTED", "rearmed", V1StopRearmedAfterRejectionDetail, true
+	return &rearmed, false, nil
+}
+
 func (s *PostgresStore) EnsureV1StopWorkflow(ctx context.Context, halID, initiator, reason string) (*V1StopWorkflow, bool, error) {
 	var workflow *V1StopWorkflow
 	var created bool
@@ -396,7 +459,7 @@ func (s *PostgresStore) EnsureV1StopWorkflow(ctx context.Context, halID, initiat
 		if err != nil {
 			return err
 		}
-		workflow, created, err = s.ensureV1StopWorkflowTx(ctx, tx, rows.Transaction, initiator, reason)
+		workflow, created, err = s.ensureV1StopWorkflowTx(ctx, tx, rows.Transaction, initiator, reason, false)
 		return err
 	})
 	if err != nil {
@@ -500,7 +563,7 @@ func (s *PostgresStore) MarkV1StopDelivery(ctx context.Context, halID, status, r
 		if _, err = tx.ExecContext(ctx, `UPDATE v1_transactions SET stop_state=$2,updated_at=NOW() WHERE hal_transaction_id=$1 AND completed_at IS NULL`, halID, state); err != nil {
 			return err
 		}
-		commandRows, err := tx.QueryContext(ctx, `UPDATE v1_remote_commands SET state=$2,last_ocpp_result=$3,last_error_category=$4,last_error_detail=$5,claimed_until=NULL,updated_at=NOW() WHERE stop_workflow_transaction_id=$1 AND kind='STOP' AND state NOT IN ('SUPERSEDED','MATERIALIZED') RETURNING cms_command_id::text`, halID, state, nullString(result), nullString(category), nullString(detail))
+		commandRows, err := tx.QueryContext(ctx, `UPDATE v1_remote_commands SET state=$2,last_ocpp_result=$3,last_error_category=$4,last_error_detail=$5,claimed_until=NULL,updated_at=NOW() WHERE stop_workflow_transaction_id=$1 AND kind='STOP' AND state NOT IN ('SUPERSEDED','MATERIALIZED','OCPP_REJECTED') RETURNING cms_command_id::text`, halID, state, nullString(result), nullString(category), nullString(detail))
 		if err != nil {
 			return err
 		}

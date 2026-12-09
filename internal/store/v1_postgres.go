@@ -234,7 +234,7 @@ func (s *PostgresStore) CreateV1StopCommand(ctx context.Context, input V1StopCom
 		if transaction.CompletedAt != nil || transaction.OCPPTransactionID != input.OCPPTransactionID || transaction.CPOID != input.CPOID || transaction.CMSChargerID != input.CMSChargerID || transaction.CMSConnectorID != input.CMSConnectorID || transaction.ChargerOCPPIdentity != input.ChargerOCPPIdentity || transaction.OCPPConnectorNumber != input.OCPPConnectorNumber {
 			return ErrV1TransactionNotFound
 		}
-		workflow, _, err := s.ensureV1StopWorkflowTx(ctx, tx, transaction, input.RequestedStopInitiator, input.RequestedStopReason)
+		workflow, _, err := s.ensureV1StopWorkflowTx(ctx, tx, transaction, input.RequestedStopInitiator, input.RequestedStopReason, true)
 		if err != nil {
 			return err
 		}
