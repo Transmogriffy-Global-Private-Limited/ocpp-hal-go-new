@@ -72,7 +72,10 @@ outside this work.
   reconciliation. Decided 2026-12-07: an ambiguous RemoteStop (never a
   RemoteStart or charger operation) is re-sent with the same OCPP transaction
   ID after the charger reconnects, under the guards in the contract's stop
-  re-arm section.
+  re-arm section. Decided 2026-12-09: a RemoteStop the charger rejected is
+  sent again for a new stop reason (a CMS stop at once; an automatic limit
+  after 60 s and under 5 attempts), under the contract's stop re-send after a
+  rejection section.
 - CMS to HAL is synchronous authenticated HTTP command/query. HAL to CMS is
   durable-outbox-backed authenticated HTTP delivery of versioned HAL facts with
   fact identity, dedupe, retry, and reconciliation. No v1 broker is introduced.

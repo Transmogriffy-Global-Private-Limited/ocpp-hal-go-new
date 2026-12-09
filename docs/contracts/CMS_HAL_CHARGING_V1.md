@@ -149,7 +149,7 @@ and resulting HAL transaction correlation when materialized.
 | `PENDING_DELIVERY` | A dispatcher has claimed a known pre-network window. | Startup recovery returns it to `PERSISTED`; it is the only additional replayable state. |
 | `DELIVERY_ATTEMPTED` | HAL attempted OCPP transmission and awaits an outcome. | Missing response becomes `AMBIGUOUS`. |
 | `OCPP_ACCEPTED` | Charger accepted RemoteStart/RemoteStop. | Never proves start/completion. |
-| `OCPP_REJECTED` | Charger explicitly rejected the command. | Contradictory later fact requires reconciliation. |
+| `OCPP_REJECTED` | Charger explicitly rejected the command. | Contradictory later fact requires reconciliation. For STOP only, a new stop reason re-arms the workflow (see Stop re-send after a rejection); the rejected command keeps this state. |
 | `AMBIGUOUS` | Delivery timeout, lost response, or uncertain outcome. | Query/reconcile; a controlled retry is the same command only. For STOP only, HAL re-arms it to `PERSISTED` (see Stop re-arm on reconnect). |
 | `EXPIRED` | Command became ineligible before a safe result. | It cannot be automatically revived. |
 | `SUPERSEDED` | State advanced and this command/retry must no longer dispatch. | Stale retries stop. |
@@ -1029,7 +1029,29 @@ Each linked CMS STOP command returns to `PERSISTED` and HAL emits
 `command.updated` with that state. The ordinary state-gated claim then sends
 `RemoteStopTransaction` with the same OCPP transaction ID; a `StopTransaction`
 that arrives first still completes the transaction and nothing is sent. A
-`Rejected` reply leaves `OCPP_REJECTED`, which is not re-armed. Start commands
-and charger operations are never re-armed. CMS treats `PERSISTED`,
-`AMBIGUOUS` and `OCPP_ACCEPTED` alike: the session stays `STOP_PENDING` until
+`Rejected` reply leaves `OCPP_REJECTED`, which this reconnect rule does not
+re-arm (see Stop re-send after a rejection). Start commands and charger
+operations are never re-armed. CMS treats `PERSISTED`, `AMBIGUOUS` and
+`OCPP_ACCEPTED` alike: the session stays `STOP_PENDING` until
 `transaction.completed`.
+
+## Stop re-send after a rejection
+
+Decided 2026-12-09 (owner-approved second HAL exception, follow-up 1.3b of CMS
+ADR 0018 rule 23). When the charger answered `RemoteStopTransaction` with
+`Rejected`, the transaction's stop workflow is `OCPP_REJECTED`. A new stop
+reason for that open transaction returns the workflow to `PERSISTED`, under the
+transaction and workflow row locks every stop path takes:
+
+- an explicit CMS stop (`POST /v1/remote-commands/stop` with a new
+  `cms_command_id`) re-arms it at once, whatever the attempt count;
+- an automatic condition (energy, wallet or money cap on an accepted meter
+  value, or the duration deadline) re-arms it only when the rejection is at
+  least 60 seconds old and fewer than 5 RemoteStop delivery attempts were made.
+
+The ordinary state-gated claim then sends `RemoteStopTransaction` with the same
+OCPP transaction ID. The workflow's `last_error_category` is `rearmed`. Earlier
+STOP commands keep their `OCPP_REJECTED` state; only commands still waiting
+(the new one) take the next delivery result through `command.updated`. A
+completed transaction is never re-armed. `OCPP_ACCEPTED`, `AMBIGUOUS` and
+in-flight workflows are not changed by a new stop reason.

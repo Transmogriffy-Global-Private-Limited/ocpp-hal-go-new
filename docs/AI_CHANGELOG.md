@@ -1,5 +1,20 @@
 # AI-assisted changelog
 
+## 2026-12-09 - Re-send a stop the charger rejected (source only)
+
+- An `OCPP_REJECTED` stop workflow of an open transaction returns to
+  `PERSISTED` when a new stop reason arrives: an explicit CMS stop at once; a
+  meter cap or the duration deadline only 60 s after the rejection and under 5
+  delivery attempts. The ordinary claim re-sends the same OCPP transaction ID.
+  Earlier rejected commands keep their state. No migration, no HTTP or fact
+  schema change.
+- Verification: 7 PostgreSQL integration tests; full suite green on fresh PG19
+  and PG17 (`TZ=Asia/Kolkata`); 5 of 6 guard mutations caught (the completed
+  transaction guard is defence in depth behind the callers' checks); cloud
+  end-to-end with the `ocpphal` binary and `cpconsole` (`policy remote-stop
+  reject`, then `accept`): 8fae2f1 never sends the second stop, this change
+  sends it and the transaction completes. Not yet deployed to VPS2.
+
 ## 2026-12-07 - Re-send stuck stops after reconnect; two baseline fixes (source only)
 
 - `AMBIGUOUS` stop workflows are re-armed to `PERSISTED` once per charger

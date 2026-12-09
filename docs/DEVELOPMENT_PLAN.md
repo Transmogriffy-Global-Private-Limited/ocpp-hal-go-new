@@ -126,8 +126,12 @@ Completed in this slice:
   `transaction.completed` facts are one logical fact per HAL transaction
   without deleting historical outbox evidence.
 - AMBIGUOUS stop re-arm on reconnect (owner-approved 2026-12-07, CMS ADR 0018
-  rule 23) is implemented in source: see
-  `docs/work/active/WI-20261207-stop-rearm-on-reconnect.md`. Not yet deployed.
+  rule 23) is live on VPS2 since 2026-12-08:
+  `docs/work/archive/WI-20261207-stop-rearm-on-reconnect.md`.
+- Stop re-send after a rejection (follow-up 1.3b, owner-approved 2026-12-09)
+  is implemented in source: see
+  `docs/work/active/WI-20261209-stop-resend-after-rejection.md`. Not yet
+  deployed.
 
 ## Next Approved Work
 

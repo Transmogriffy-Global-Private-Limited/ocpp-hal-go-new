@@ -1,10 +1,10 @@
 # WI-20261207-stop-rearm-on-reconnect
 
-Status: In Progress
+Status: Complete
 Owner: Anubhab
 Collaborators: Claude (cloud thread)
 Started: 2026-12-07
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 
 Development-plan reference: CMS `docs/DEVELOPMENT_PLAN.md` item 1.3; CMS ADR 0018 rule 23
 Detailed-plan reference: Cross-verification plan (Claude Doc), approved 2026-12-07
@@ -53,8 +53,8 @@ None. No migration.
 
 ## Current state
 
-Implemented and tested in source on `anubhab-claude`. Awaiting owner merge to
-`main` and VPS2 deploy.
+Merged to `main` (8fae2f1) and live on VPS2 since 2026-12-08 (owner report).
+Real-charger checks M1-M3 not yet reported.
 
 ## Verification
 
@@ -71,3 +71,7 @@ Merge `anubhab-claude` into `main`, then deploy with the VPS2 paste package in
 the CMS project files folder `hal-stop-rearm-2026-12-07/`.
 
 ## Completion
+
+Completed 2026-12-08: merged to `main` at 8fae2f1 and deployed to VPS2
+(`ocpphalnew.service`). Follow-up for rejected stops:
+`docs/work/active/WI-20261209-stop-resend-after-rejection.md`.
