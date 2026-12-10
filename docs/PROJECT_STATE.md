@@ -270,14 +270,15 @@ only exposes the authenticated v1 service boundary.
   implausible timestamps, and conflicting duplicate evidence before a durable
   completed state or fact can exist. Stop workflows in `PERSISTED` state are
   drained at startup and periodically; attempted workflows are never
-  replayed. Since 2026-12-07 an `AMBIGUOUS` stop is re-armed to `PERSISTED`
-  once its charger has been reconnected for 30 s (open transaction, ambiguity
-  before this connection, under 5 attempts, no later transaction on the
-  connector); see the contract's stop re-arm section. Since 2026-12-09 (source)
-  an `OCPP_REJECTED` stop is re-armed by a new stop reason: a CMS stop at once,
+  replayed. This source change requires migration `008` and has not been
+  deployed or applied to a database. Since 2026-12-07 (live on VPS2 since
+  2026-12-08) an `AMBIGUOUS` stop is re-armed to `PERSISTED` once its charger
+  has been reconnected for 30 s (open transaction, ambiguity before this
+  connection, under 5 attempts, no later transaction on the connector); see
+  the contract's stop re-arm section. Since 2026-12-10 (live on VPS2) an
+  `OCPP_REJECTED` stop is re-armed by a new stop reason: a CMS stop at once,
   an automatic limit after 60 s and under 5 attempts; see the contract's stop
-  re-send after a rejection section. This source change requires migration `008` and has not been
-  deployed or applied to a database.
+  re-send after a rejection section. Neither re-arm needs a migration.
 
 - The v1 HTTP boundary now requires canonical nonzero UUIDs for mutation
   headers and identities, rejects trailing JSON values, validates mappings

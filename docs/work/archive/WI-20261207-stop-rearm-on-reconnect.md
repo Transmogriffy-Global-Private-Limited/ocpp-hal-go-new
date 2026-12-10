@@ -74,4 +74,4 @@ the CMS project files folder `hal-stop-rearm-2026-12-07/`.
 
 Completed 2026-12-08: merged to `main` at 8fae2f1 and deployed to VPS2
 (`ocpphalnew.service`). Follow-up for rejected stops:
-`docs/work/active/WI-20261209-stop-resend-after-rejection.md`.
+`docs/work/archive/WI-20261209-stop-resend-after-rejection.md`.

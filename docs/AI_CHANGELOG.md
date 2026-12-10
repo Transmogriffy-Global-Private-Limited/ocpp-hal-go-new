@@ -1,6 +1,6 @@
 # AI-assisted changelog
 
-## 2026-12-09 - Re-send a stop the charger rejected (source only)
+## 2026-12-09 - Re-send a stop the charger rejected
 
 - An `OCPP_REJECTED` stop workflow of an open transaction returns to
   `PERSISTED` when a new stop reason arrives: an explicit CMS stop at once; a
@@ -13,9 +13,10 @@
   transaction guard is defence in depth behind the callers' checks); cloud
   end-to-end with the `ocpphal` binary and `cpconsole` (`policy remote-stop
   reject`, then `accept`): 8fae2f1 never sends the second stop, this change
-  sends it and the transaction completes. Not yet deployed to VPS2.
+  sends it and the transaction completes. Deployed to VPS2 on 2026-12-10
+  (owner report).
 
-## 2026-12-07 - Re-send stuck stops after reconnect; two baseline fixes (source only)
+## 2026-12-07 - Re-send stuck stops after reconnect; two baseline fixes
 
 - `AMBIGUOUS` stop workflows are re-armed to `PERSISTED` once per charger
   connection after it has been connected for 30 s, when the transaction is
@@ -28,7 +29,7 @@
   2026-08-21. The TriggerMessage follow-on window insert now types its time
   parameter, so the accepted trace is stored on PostgreSQL.
 - Repaired drifted Postgres test fixtures. Full suite green on fresh PG19 and
-  PG17 with `TZ=Asia/Kolkata`. Not yet deployed to VPS2.
+  PG17 with `TZ=Asia/Kolkata`. Deployed to VPS2 on 2026-12-08 (owner report).
 
 ## 2026-09-21 - Converge only definitely unattempted charger operations (source only)
 

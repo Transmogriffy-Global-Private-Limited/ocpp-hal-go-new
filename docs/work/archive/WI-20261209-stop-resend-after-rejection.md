@@ -1,10 +1,10 @@
 # WI-20261209-stop-resend-after-rejection
 
-Status: In Progress
+Status: Complete
 Owner: Anubhab
 Collaborators: Claude (cloud thread)
 Started: 2026-12-09
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 Development-plan reference: CMS `docs/DEVELOPMENT_PLAN.md` follow-up 1.3b; CMS ADR 0018 rule 23
 Detailed-plan reference: 1.3b plan (Claude Doc), approved 2026-12-09 with all defaults
@@ -54,8 +54,8 @@ None. No migration.
 
 ## Current state
 
-Implemented and tested in source on `anubhab-claude`. Awaiting owner merge to
-`main` and VPS2 deploy.
+Merged to `main` (6c67b4b) and live on VPS2 since 2026-12-10 (owner report).
+Real-charger checks L1-L4 not yet reported.
 
 ## Verification
 
@@ -71,3 +71,8 @@ Merge `anubhab-claude` into `main`, then deploy with the VPS2 paste package in
 the CMS project files folder `hal-1-3b-2026-12-09/`.
 
 ## Completion
+
+Completed 2026-12-10: merged to `main` at 6c67b4b and deployed to VPS2
+(`ocpphalnew.service`), with the CMS companion change (ev-cms-backend-new
+`b840520`). Open separate gap: an `OCPP_ACCEPTED` stop whose charger never
+sends `StopTransaction` (to be discussed).
