@@ -1,10 +1,10 @@
 # WI-20260901-charging-transaction-trace
 
-Status: In Progress
+Status: Closed (code live; physical-charger acceptance not run)
 Owner: Codex
 Collaborators: None
 Started: 2026-09-01
-Last updated: 2026-09-03 (trace completeness/correctness source slice in progress)
+Last updated: 2026-12-14
 
 Development-plan reference: HAL v1 transaction lifecycle and CMS fact delivery
 Detailed-plan reference: User-approved first-class charging transaction trace / waterfall specification
@@ -78,6 +78,9 @@ CMS through the isolated diagnostic outbox.
 
 ## Completion
 
-- The prior trace implementation remains verified. This focused completeness
-  slice remains uncommitted and unpublished; migration application,
-  deployment, and database mutation remain out of scope.
+Closed on 2026-12-14 in a ledger tidy-up, not by a new verification. The
+code from this item, `88f10f4` to `f4f41d5` (migrations 018 and 019), is on `main`, which runs on
+VPS2 (latest HAL deploy 2026-12-10). The PostgreSQL integration
+suite last passed on fresh PostgreSQL 19 and 17 on 2026-12-09. Not run:
+acceptance on a physical charger, which stays open as `DEVELOPMENT_PLAN.md`
+Next Approved Work item 2 and the CMS plan's physical-charger gap.

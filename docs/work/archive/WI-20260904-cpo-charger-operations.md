@@ -1,10 +1,10 @@
 # WI-20260904-cpo-charger-operations
 
-Status: In Progress
+Status: Closed (code live; physical-charger acceptance not run)
 Owner: Codex
 Collaborators: Anubhab Dey (CMS/HAL boundary owner)
 Started: 2026-09-04
-Last updated: 2026-09-21 (source-only restart recovery hardening; not deployed)
+Last updated: 2026-12-14
 
 Development-plan reference: `docs/DEVELOPMENT_PLAN.md` — v1 consumer boundary
 Detailed-plan reference: `docs/contracts/CMS_HAL_CHARGING_V1.md` (to be extended)
@@ -128,4 +128,9 @@ offline poll or a replay path for ambiguous delivery.
 
 ## Completion
 
-In progress.
+Closed on 2026-12-14 in a ledger tidy-up, not by a new verification. The
+code from this item, `ac4c559` to `1908c93` (migrations 020 to 023), is on `main`, which runs on
+VPS2 (latest HAL deploy 2026-12-10). The PostgreSQL integration
+suite last passed on fresh PostgreSQL 19 and 17 on 2026-12-09. Not run:
+acceptance on a physical charger, which stays open as `DEVELOPMENT_PLAN.md`
+Next Approved Work item 2 and the CMS plan's physical-charger gap.

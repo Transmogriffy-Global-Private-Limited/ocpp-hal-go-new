@@ -1,5 +1,13 @@
 # AI-assisted changelog
 
+## 2026-12-14 - Close four old work items
+
+- Moved WI-20260810 (v1 first vertical), WI-20260826 (customer limits),
+  WI-20260901 (charging trace) and WI-20260904 (CPO charger operations) from
+  `docs/work/active/` to `docs/work/archive/` as closed: their code is on
+  `main`; physical-charger acceptance was never run and stays open in
+  `DEVELOPMENT_PLAN.md` Next Approved Work item 2. Links repointed. Docs only.
+
 ## 2026-12-09 - Re-send a stop the charger rejected
 
 - An `OCPP_REJECTED` stop workflow of an open transaction returns to

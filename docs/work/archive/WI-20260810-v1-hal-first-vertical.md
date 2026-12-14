@@ -1,10 +1,10 @@
 # WI-20260810-v1-hal-first-vertical
 
-Status: In Progress
+Status: Closed (code live; physical-charger acceptance not run)
 Owner: Codex
 Collaborators: None
 Started: 2026-08-10
-Last updated: 2026-08-20
+Last updated: 2026-12-14
 
 Development-plan reference: `docs/DEVELOPMENT_PLAN.md`
 Detailed-plan reference: `docs/plans/HAL_V1_CONSUMER_DEMAND_MATRIX.md`
@@ -178,4 +178,9 @@ the HAL side and the receiver contract.
 
 ## Completion
 
-Not complete.
+Closed on 2026-12-14 in a ledger tidy-up, not by a new verification. The
+code from this item, the v1 vertical (August 2026 commits), is on `main`, which runs on
+VPS2 (latest HAL deploy 2026-12-10). The PostgreSQL integration
+suite last passed on fresh PostgreSQL 19 and 17 on 2026-12-09. Not run:
+acceptance on a physical charger, which stays open as `DEVELOPMENT_PLAN.md`
+Next Approved Work item 2 and the CMS plan's physical-charger gap.

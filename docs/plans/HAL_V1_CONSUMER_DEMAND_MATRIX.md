@@ -3,7 +3,7 @@
 ## Status
 
 Implementation-oriented demand evidence for
-`docs/work/active/WI-20260810-v1-hal-first-vertical.md`. This document derives
+`docs/work/archive/WI-20260810-v1-hal-first-vertical.md`. This document derives
 HAL runtime capabilities from read-only `ev-cms-backend-new` evidence and the
 human-approved charging v1 contract. It does not make HAL a User App or CPO
 business service.
