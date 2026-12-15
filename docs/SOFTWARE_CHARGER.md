@@ -226,6 +226,21 @@ policy remote-start reject
 policy remote-stop reject
 ```
 
+Two faulty-charger modes model a charger that says yes to a stop but does not
+act on it, and one that ends a charge but never reports the end:
+
+```text
+policy remote-stop ignore [count]
+policy stop-message drop
+```
+
+`ignore` answers `RemoteStopTransaction` with `Accepted` and keeps charging,
+with the meter still running. With a count, it ignores that many stops and
+then obeys the next one; without one, it ignores every stop until
+`policy remote-stop accept` or `reject`. `stop-message drop` ends the
+transaction on the connector (meter worker cancelled, `Finishing`) but never
+sends `StopTransaction`; `policy stop-message send` restores normal reporting.
+
 For `RemoteStartTransaction`, an explicit connector must exist and be eligible.
 With no connector supplied, cpconsole chooses the lowest eligible connector in
 `Available` or `Preparing` state. A remote start never creates another WebSocket

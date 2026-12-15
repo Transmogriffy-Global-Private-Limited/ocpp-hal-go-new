@@ -44,7 +44,8 @@ const helpText = `Commands:
   fault <error-code> | clear-fault          selected connector fault state
   status <ocpp-status>                      explicit selected connector status
   policy remote-start accept|reject
-  policy remote-stop accept|reject
+  policy remote-stop accept|reject|ignore [count]
+  policy stop-message send|drop
   policy auto-remote on|off
   quit
 
@@ -86,6 +87,14 @@ type simulator struct {
 	heartbeatMu                                            sync.Mutex
 	heartbeatServer, heartbeatOverride, heartbeatEffective int
 	heartbeatCancel, heartbeatDone                         chan struct{}
+
+	// ignoreStops makes accepted remote stops do nothing: the charger answers
+	// Accepted and keeps charging. 0 is off, a positive value counts down per
+	// ignored stop, and a negative value ignores every stop.
+	ignoreStops int
+	// dropStopMessage ends a transaction on the connector without ever sending
+	// StopTransaction, as a charger that loses its end message would.
+	dropStopMessage bool
 
 	// Protocol seams are production-backed defaults, while focused tests can
 	// capture routing without needing a network connection.
@@ -656,7 +665,9 @@ func runAutomaticSession(_ autoSessionOptions, plug, start, meter func() error) 
 
 func (s *simulator) executePolicy(args []string) error {
 	if len(args) != 3 {
-		return errors.New("usage: policy remote-start accept|reject | policy remote-stop accept|reject | policy auto-remote on|off")
+		if !(len(args) == 4 && strings.EqualFold(args[1], "remote-stop") && strings.EqualFold(args[2], "ignore")) {
+			return errors.New("usage: policy remote-start accept|reject | policy remote-stop accept|reject|ignore [count] | policy stop-message send|drop | policy auto-remote on|off")
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -668,11 +679,34 @@ func (s *simulator) executePolicy(args []string) error {
 		}
 		s.acceptStart = v
 	case "remote-stop":
+		if strings.EqualFold(args[2], "ignore") {
+			count := -1
+			if len(args) == 4 {
+				n, err := strconv.Atoi(args[3])
+				if err != nil || n < 1 {
+					return errors.New("remote-stop ignore count must be a positive whole number")
+				}
+				count = n
+			}
+			s.acceptStop, s.ignoreStops = true, count
+			if count > 0 {
+				fmt.Printf("[SIM] policy remote-stop=ignore next %d\n", count)
+			} else {
+				fmt.Println("[SIM] policy remote-stop=ignore always")
+			}
+			return nil
+		}
 		v, ok := parseBoolPolicy(args[2], "accept", "reject")
 		if !ok {
-			return errors.New("remote-stop policy must be accept or reject")
+			return errors.New("remote-stop policy must be accept, reject or ignore")
 		}
-		s.acceptStop = v
+		s.acceptStop, s.ignoreStops = v, 0
+	case "stop-message":
+		v, ok := parseBoolPolicy(args[2], "drop", "send")
+		if !ok {
+			return errors.New("stop-message policy must be send or drop")
+		}
+		s.dropStopMessage = v
 	case "auto-remote":
 		v, ok := parseBoolPolicy(args[2], "on", "off")
 		if !ok {
@@ -890,13 +924,19 @@ func (s *simulator) stopTransaction(c *connectorState, reason core.Reason) error
 	if err != nil {
 		return fmt.Errorf("stop meter: %w", err)
 	}
-	conf, err := s.stopAction(ocppMeter, tx, tag, reason)
-	if err != nil {
-		return fmt.Errorf("StopTransaction: %w", err)
-	}
-	state := "Accepted"
-	if conf != nil && conf.IdTagInfo != nil {
-		state = string(conf.IdTagInfo.Status)
+	s.mu.RLock()
+	drop := s.dropStopMessage
+	s.mu.RUnlock()
+	state := "NOT SENT (policy stop-message drop)"
+	if !drop {
+		conf, err := s.stopAction(ocppMeter, tx, tag, reason)
+		if err != nil {
+			return fmt.Errorf("StopTransaction: %w", err)
+		}
+		state = "Accepted"
+		if conf != nil && conf.IdTagInfo != nil {
+			state = string(conf.IdTagInfo.Status)
+		}
 	}
 	c.mu.Lock()
 	c.transaction, c.idTag, c.powerKW, c.remoteStop = 0, "", 0, nil
@@ -1071,12 +1111,12 @@ func (s *simulator) executePendingRemoteStop(c *connectorState) error {
 
 func (s *simulator) printState() {
 	s.mu.RLock()
-	selected, booted, start, stop, auto := s.selectedConnector, s.booted, s.acceptStart, s.acceptStop, s.autoRemote
+	selected, booted, start, stop, auto, ignore, drop := s.selectedConnector, s.booted, s.acceptStart, s.acceptStop, s.autoRemote, s.ignoreStops, s.dropStopMessage
 	s.mu.RUnlock()
 	s.heartbeatMu.Lock()
 	server, effective, override, active := s.heartbeatServer, s.heartbeatEffective, s.heartbeatOverride > 0, s.heartbeatCancel != nil
 	s.heartbeatMu.Unlock()
-	fmt.Printf("connected=%t booted=%t id=%s connectors=%d selected=%d heartbeat server=%ds effective=%ds override=%t active=%t remoteStart=%t remoteStop=%t autoRemote=%t\n", s.cp.IsConnected(), booted, s.clientID, len(s.connectorIDs()), selected, server, effective, override, active, start, stop, auto)
+	fmt.Printf("connected=%t booted=%t id=%s connectors=%d selected=%d heartbeat server=%ds effective=%ds override=%t active=%t remoteStart=%t remoteStop=%t ignoreStops=%d dropStopMessage=%t autoRemote=%t\n", s.cp.IsConnected(), booted, s.clientID, len(s.connectorIDs()), selected, server, effective, override, active, start, stop, ignore, drop, auto)
 }
 func (s *simulator) printConnectorState(c *connectorState) {
 	c.mu.RLock()
@@ -1234,7 +1274,7 @@ func (s *simulator) OnRemoteStartTransaction(r *core.RemoteStartTransactionReque
 }
 func (s *simulator) OnRemoteStopTransaction(r *core.RemoteStopTransactionRequest) (*core.RemoteStopTransactionConfirmation, error) {
 	s.mu.RLock()
-	accept := s.acceptStop
+	accept, ignoring := s.acceptStop, s.ignoreStops != 0
 	s.mu.RUnlock()
 	var c *connectorState
 	var err error
@@ -1244,6 +1284,10 @@ func (s *simulator) OnRemoteStopTransaction(r *core.RemoteStopTransactionRequest
 		c, err = s.findTransactionConnector(r.TransactionId)
 	}
 	accepted := accept && err == nil
+	if accepted && ignoring && s.takeIgnoredStop() {
+		fmt.Printf("[REMOTE] RemoteStopTransaction transactionId=%d response=%s completing=false (policy ignore: still charging)\n", r.TransactionId, types.RemoteStartStopStatusAccepted)
+		return core.NewRemoteStopTransactionConfirmation(types.RemoteStartStopStatusAccepted), nil
+	}
 	if accepted {
 		c.mu.Lock()
 		if c.transaction != r.TransactionId || c.remoteStop != nil {
@@ -1271,6 +1315,23 @@ func (s *simulator) OnRemoteStopTransaction(r *core.RemoteStopTransactionRequest
 	}
 	return core.NewRemoteStopTransactionConfirmation(status), nil
 }
+
+// takeIgnoredStop consumes one ignored stop under the policy lock. It reports
+// false when the ignore budget ran out between the read and this call.
+func (s *simulator) takeIgnoredStop() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.ignoreStops < 0:
+		return true
+	case s.ignoreStops > 0:
+		s.ignoreStops--
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *simulator) OnReset(r *core.ResetRequest) (*core.ResetConfirmation, error) {
 	fmt.Printf("[REMOTE] Reset type=%s\n", r.Type)
 	go func() {

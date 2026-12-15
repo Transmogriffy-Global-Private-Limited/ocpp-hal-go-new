@@ -323,3 +323,127 @@ func TestParseAndSchedulerCompatibility(t *testing.T) {
 	s.startHeartbeat(time.Hour)
 	s.stopHeartbeat()
 }
+
+func TestRemoteStopIgnorePolicyAcceptsButKeepsCharging(t *testing.T) {
+	s := testSimulator(1)
+	c, _ := s.connector(1)
+	c.mu.Lock()
+	c.transaction, c.idTag, c.status = 301, "IGN", core.ChargePointStatusCharging
+	c.mu.Unlock()
+	stops := 0
+	s.stopAction = func(_ int, _ int, _ string, _ core.Reason) (*core.StopTransactionConfirmation, error) {
+		stops++
+		return core.NewStopTransactionConfirmation(), nil
+	}
+	if err := s.executePolicy([]string{"policy", "remote-stop", "ignore", "2"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		conf, err := s.OnRemoteStopTransaction(&core.RemoteStopTransactionRequest{TransactionId: 301})
+		if err != nil || conf.Status != types.RemoteStartStopStatusAccepted {
+			t.Fatalf("ignored stop %d=%#v err=%v", i, conf, err)
+		}
+		c.mu.RLock()
+		tx, pending, status := c.transaction, c.remoteStop, c.status
+		c.mu.RUnlock()
+		if tx != 301 || pending != nil || status != core.ChargePointStatusCharging {
+			t.Fatalf("ignored stop %d changed connector tx=%d pending=%v status=%s", i, tx, pending != nil, status)
+		}
+	}
+	if err := s.executePendingRemoteStop(c); err == nil {
+		t.Fatal("an ignored stop left a pending remote stop")
+	}
+	// The budget is spent: the third stop is obeyed.
+	conf, err := s.OnRemoteStopTransaction(&core.RemoteStopTransactionRequest{TransactionId: 301})
+	if err != nil || conf.Status != types.RemoteStartStopStatusAccepted {
+		t.Fatalf("third stop=%#v err=%v", conf, err)
+	}
+	if err := s.executePendingRemoteStop(c); err != nil {
+		t.Fatal(err)
+	}
+	if stops != 1 {
+		t.Fatalf("StopTransaction sent %d times, want 1", stops)
+	}
+}
+
+func TestRemoteStopIgnoreAlwaysAndPolicyReset(t *testing.T) {
+	s := testSimulator(1)
+	c, _ := s.connector(1)
+	c.mu.Lock()
+	c.transaction, c.idTag, c.status = 302, "IGN", core.ChargePointStatusCharging
+	c.mu.Unlock()
+	if err := s.executePolicy([]string{"policy", "remote-stop", "ignore"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if conf, err := s.OnRemoteStopTransaction(&core.RemoteStopTransactionRequest{TransactionId: 302}); err != nil || conf.Status != types.RemoteStartStopStatusAccepted {
+			t.Fatalf("ignored stop %d=%#v err=%v", i, conf, err)
+		}
+	}
+	c.mu.RLock()
+	tx := c.transaction
+	c.mu.RUnlock()
+	if tx != 302 {
+		t.Fatalf("ignore-always ended the transaction: tx=%d", tx)
+	}
+	if err := s.executePolicy([]string{"policy", "remote-stop", "reject"}); err != nil {
+		t.Fatal(err)
+	}
+	if conf, _ := s.OnRemoteStopTransaction(&core.RemoteStopTransactionRequest{TransactionId: 302}); conf.Status != types.RemoteStartStopStatusRejected {
+		t.Fatalf("reject after ignore=%s", conf.Status)
+	}
+	if err := s.executePolicy([]string{"policy", "remote-stop", "accept"}); err != nil {
+		t.Fatal(err)
+	}
+	if conf, _ := s.OnRemoteStopTransaction(&core.RemoteStopTransactionRequest{TransactionId: 302}); conf.Status != types.RemoteStartStopStatusAccepted {
+		t.Fatalf("accept after ignore=%s", conf.Status)
+	}
+	c.mu.RLock()
+	pending := c.remoteStop != nil
+	c.mu.RUnlock()
+	if !pending {
+		t.Fatal("accept policy did not restore a real pending stop")
+	}
+	for _, bad := range [][]string{{"policy", "remote-stop", "ignore", "0"}, {"policy", "remote-stop", "ignore", "x"}, {"policy", "remote-stop", "accept", "2"}, {"policy", "remote-start", "accept", "2"}, {"policy", "stop-message", "maybe"}} {
+		if err := s.executePolicy(bad); err == nil {
+			t.Fatalf("policy %v accepted", bad)
+		}
+	}
+}
+
+func TestStopMessageDropEndsChargeWithoutStopTransaction(t *testing.T) {
+	s := testSimulator(1)
+	c, _ := s.connector(1)
+	c.mu.Lock()
+	c.transaction, c.idTag, c.status = 303, "DROP", core.ChargePointStatusCharging
+	c.mu.Unlock()
+	stops := 0
+	s.stopAction = func(_ int, _ int, _ string, _ core.Reason) (*core.StopTransactionConfirmation, error) {
+		stops++
+		return core.NewStopTransactionConfirmation(), nil
+	}
+	if err := s.executePolicy([]string{"policy", "stop-message", "drop"}); err != nil {
+		t.Fatal(err)
+	}
+	if conf, err := s.OnRemoteStopTransaction(&core.RemoteStopTransactionRequest{TransactionId: 303}); err != nil || conf.Status != types.RemoteStartStopStatusAccepted {
+		t.Fatalf("remote stop=%#v err=%v", conf, err)
+	}
+	if err := s.executePendingRemoteStop(c); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.RLock()
+	tx := c.transaction
+	c.mu.RUnlock()
+	if tx != 0 || stops != 0 {
+		t.Fatalf("drop policy tx=%d StopTransaction sent %d times", tx, stops)
+	}
+	if err := s.executePolicy([]string{"policy", "stop-message", "send"}); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.transaction, c.idTag, c.status = 304, "SEND", core.ChargePointStatusCharging
+	c.mu.Unlock()
+	if err := s.stopTransaction(c, core.ReasonLocal); err != nil || stops != 1 {
+		t.Fatalf("send policy err=%v stops=%d", err, stops)
+	}
+}
