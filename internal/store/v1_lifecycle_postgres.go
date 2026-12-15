@@ -398,7 +398,9 @@ func (s *PostgresStore) v1StopRejectRetryAfter() time.Duration {
 // the same OCPP transaction ID: at once for an explicit CMS stop request, and
 // for an automatic condition only once the rejection is older than the retry
 // delay and fewer than V1StopAutoRetryMaxAttempts sends were made. Earlier
-// CMS commands keep their own OCPP_REJECTED answer.
+// CMS commands keep their own OCPP_REJECTED answer. A rejection that follows
+// an earlier Accepted is never retried automatically: the charger then no
+// longer knows the transaction, so another send cannot help.
 func (s *PostgresStore) ensureV1StopWorkflowTx(ctx context.Context, tx *sql.Tx, t *V1Transaction, initiator, reason string, explicit bool) (*V1StopWorkflow, bool, error) {
 	// Callers must hold the transaction row lock before this second workflow
 	// lock. That invariant prevents the RemoteStop-acceptance path and the
@@ -432,7 +434,7 @@ func (s *PostgresStore) ensureV1StopWorkflowTx(ctx context.Context, tx *sql.Tx, 
 // locks. The age and attempt guards are evaluated in SQL on the database clock
 // that wrote updated_at.
 func (s *PostgresStore) rearmRejectedV1StopTx(ctx context.Context, tx *sql.Tx, workflow *V1StopWorkflow, explicit bool) (*V1StopWorkflow, bool, error) {
-	result, err := tx.ExecContext(ctx, `UPDATE v1_stop_workflows SET state='PERSISTED',last_error_category='rearmed',last_error_detail=$2,claimed_until=NULL,updated_at=NOW() WHERE hal_transaction_id=$1 AND state='OCPP_REJECTED' AND ($3 OR (delivery_attempts < $4 AND updated_at <= NOW() - make_interval(secs => $5)))`, workflow.HALTransactionID, V1StopRearmedAfterRejectionDetail, explicit, V1StopAutoRetryMaxAttempts, s.v1StopRejectRetryAfter().Seconds())
+	result, err := tx.ExecContext(ctx, `UPDATE v1_stop_workflows SET state='PERSISTED',last_error_category='rearmed',last_error_detail=$2,claimed_until=NULL,updated_at=NOW() WHERE hal_transaction_id=$1 AND state='OCPP_REJECTED' AND ($3 OR (accepted_at IS NULL AND delivery_attempts < $4 AND updated_at <= NOW() - make_interval(secs => $5)))`, workflow.HALTransactionID, V1StopRearmedAfterRejectionDetail, explicit, V1StopAutoRetryMaxAttempts, s.v1StopRejectRetryAfter().Seconds())
 	if err != nil {
 		return nil, false, err
 	}
@@ -560,6 +562,17 @@ func (s *PostgresStore) MarkV1StopDelivery(ctx context.Context, halID, status, r
 		if _, err = tx.ExecContext(ctx, `UPDATE v1_stop_workflows SET state=$2,last_ocpp_result=$3,last_error_category=$4,last_error_detail=$5,claimed_until=NULL,updated_at=NOW() WHERE hal_transaction_id=$1 AND state NOT IN ('COMPLETED','SUPERSEDED')`, halID, state, nullString(result), nullString(category), nullString(detail)); err != nil {
 			return err
 		}
+		if state == "OCPP_ACCEPTED" {
+			// The meter the charger had reached when it promised to stop. The
+			// first acceptance is kept; every acceptance restarts the watch.
+			meterWh := rows.Transaction.MeterStartWh
+			if rows.Transaction.LatestMeterWh != nil {
+				meterWh = *rows.Transaction.LatestMeterWh
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE v1_stop_workflows SET accepted_at=COALESCE(accepted_at,NOW()),accepted_meter_wh=COALESCE(accepted_meter_wh,$2),watch_meter_wh=$2 WHERE hal_transaction_id=$1`, halID, meterWh); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE v1_transactions SET stop_state=$2,updated_at=NOW() WHERE hal_transaction_id=$1 AND completed_at IS NULL`, halID, state); err != nil {
 			return err
 		}
@@ -580,21 +593,42 @@ func (s *PostgresStore) MarkV1StopDelivery(ctx context.Context, halID, status, r
 			return err
 		}
 		commandRows.Close()
-		for _, commandID := range commandIDs {
-			command, err := s.getV1CommandWith(ctx, txByQueryer{tx}, commandID)
-			if err != nil {
-				return err
-			}
-			if err := s.insertV1FactTx(ctx, tx, "command.updated", command.HALCommandID, nil, command.UpdatedAt, v1CommandFact(command)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.insertV1StopCommandFactsTx(ctx, tx, halID, commandIDs)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.GetV1StopWorkflow(ctx, halID)
+}
+
+// insertV1StopCommandFactsTx appends one command.updated fact per STOP
+// command. Once the charger has accepted the stop, each fact also carries
+// stop_accepted_at and stop_accepted_meter_wh: the first acceptance, which
+// the CMS uses as the billing limit if the charger then ignores the stop.
+func (s *PostgresStore) insertV1StopCommandFactsTx(ctx context.Context, tx *sql.Tx, halID string, commandIDs []string) error {
+	if len(commandIDs) == 0 {
+		return nil
+	}
+	var acceptedAt sql.NullTime
+	var acceptedMeter sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT accepted_at,accepted_meter_wh FROM v1_stop_workflows WHERE hal_transaction_id=$1`, halID).Scan(&acceptedAt, &acceptedMeter); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	for _, commandID := range commandIDs {
+		command, err := s.getV1CommandWith(ctx, txByQueryer{tx}, commandID)
+		if err != nil {
+			return err
+		}
+		payload := v1CommandFact(command)
+		if acceptedAt.Valid && acceptedMeter.Valid {
+			payload["stop_accepted_at"] = acceptedAt.Time.UTC()
+			payload["stop_accepted_meter_wh"] = acceptedMeter.Int64
+		}
+		if err := s.insertV1FactTx(ctx, tx, "command.updated", command.HALCommandID, nil, command.UpdatedAt, payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *PostgresStore) RecoverV1CommandDelivery(ctx context.Context) error {

@@ -210,6 +210,7 @@ func (h *HAL) EnforceV1Deadlines(ctx context.Context) error {
 	}
 	h.retryRuntimeProjections(ctx)
 	h.rearmAmbiguousV1Stops(ctx)
+	h.watchAcceptedV1Stops(ctx)
 	transactions, err := h.v1Store.ListV1OverdueTransactions(ctx, time.Now().UTC(), 100)
 	if err != nil {
 		return err
@@ -239,6 +240,48 @@ func (h *HAL) EnforceV1Deadlines(ctx context.Context) error {
 func (h *HAL) SetStopRearmGrace(grace time.Duration) {
 	if grace > 0 {
 		h.stopRearmGrace = grace
+	}
+}
+
+// SetStopIgnoredWatch turns on the re-send of accepted stops that a charger
+// ignores (it keeps charging). Off by default; when off, an accepted stop is
+// never sent again, as before.
+func (h *HAL) SetStopIgnoredWatch(enabled bool) {
+	h.stopIgnoredWatch = enabled
+}
+
+// SetStopIgnoredWatchTiming overrides the waits for tests. Production keeps
+// the store defaults (90 s first, 60 s between re-sends); a non-positive
+// value is ignored.
+func (h *HAL) SetStopIgnoredWatchTiming(firstWait, resendGap time.Duration) {
+	if firstWait > 0 {
+		h.stopIgnoredWatchConfig.FirstWait = firstWait
+	}
+	if resendGap > 0 {
+		h.stopIgnoredWatchConfig.ResendGap = resendGap
+	}
+}
+
+// watchAcceptedV1Stops re-sends accepted stops whose charger keeps charging
+// and marks them ignored after the last re-send. Re-sent workflows are
+// PERSISTED again and go out through DispatchPendingV1Stops in the same pass.
+func (h *HAL) watchAcceptedV1Stops(ctx context.Context) {
+	if h == nil || h.v1Store == nil || !h.stopIgnoredWatch {
+		return
+	}
+	actions, err := h.v1Store.WatchV1AcceptedStops(ctx, h.stopIgnoredWatchConfig)
+	for _, action := range actions {
+		data := map[string]any{"accepted_meter_wh": action.AcceptedMeter, "latest_meter_wh": action.LatestMeter, "resends": action.IgnoredResends}
+		if action.Resent {
+			h.logger.Warn("re-sending v1 stop: charger accepted it but keeps charging", "hal_transaction_id", action.HALTransactionID, "resend", action.IgnoredResends, "accepted_meter_wh", action.AcceptedMeter, "latest_meter_wh", action.LatestMeter)
+			h.recordV1Trace(action.HALTransactionID, store.V1TraceEventInput{Source: "HAL", Target: "HAL", Category: "LIFECYCLE", Protocol: "POSTGRES", Phase: "STOPPING", Summary: "Stop re-sent: charger accepted it but keeps charging", OccurredAt: time.Now().UTC(), StateBefore: "OCPP_ACCEPTED", StateAfter: "PERSISTED", Data: data})
+			continue
+		}
+		h.logger.Error("v1 stop ignored: charger kept charging after every re-send", "hal_transaction_id", action.HALTransactionID, "resends", action.IgnoredResends, "accepted_meter_wh", action.AcceptedMeter, "latest_meter_wh", action.LatestMeter)
+		h.recordV1Trace(action.HALTransactionID, store.V1TraceEventInput{Source: "HAL", Target: "HAL", Category: "FAILURE", Protocol: "POSTGRES", Phase: "STOPPING", Summary: "Charger ignored the stop", OccurredAt: time.Now().UTC(), Data: data})
+	}
+	if err != nil {
+		h.logger.Warn("v1 accepted-stop watch failed", "error", err)
 	}
 }
 

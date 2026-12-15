@@ -40,6 +40,7 @@ func main() {
 	registry := state.NewRegistry()
 	hal := ocpp16hal.New(registry, v1Store, logger)
 	hal.SetHeartbeatIntervalSeconds(cfg.OCPPHeartbeatIntervalSeconds)
+	hal.SetStopIgnoredWatch(cfg.V1StopIgnoredWatchEnabled)
 	hal.SetConfigurationReconciliation(ocpp16hal.ConfigurationReconciliationConfig{
 		MeterValueSampleIntervalSeconds: cfg.OCPPMeterSampleIntervalSeconds,
 		Timeout:                         time.Duration(cfg.OCPPConfigurationReconcileTimeoutSeconds) * time.Second,

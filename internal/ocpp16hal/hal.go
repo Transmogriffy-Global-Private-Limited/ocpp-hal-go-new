@@ -43,6 +43,8 @@ type HAL struct {
 	stopRearmGrace                          time.Duration
 	stopRearmMu                             sync.Mutex
 	stopRearmDone                           map[string]uint64
+	stopIgnoredWatch                        bool
+	stopIgnoredWatchConfig                  store.V1StopIgnoredWatchConfig
 }
 
 type pendingRuntimeProjection struct {

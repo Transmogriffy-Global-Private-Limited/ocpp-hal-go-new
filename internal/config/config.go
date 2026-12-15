@@ -57,6 +57,9 @@ type Config struct {
 	V1TraceRetentionIntervalSeconds          int
 	MigrationApplicationRole                 string
 	APIDocsEnabled                           bool
+	// V1StopIgnoredWatchEnabled re-sends accepted stops that a charger
+	// ignores. Off unless set.
+	V1StopIgnoredWatchEnabled bool
 }
 
 // Load returns only a fully validated runtime configuration. Defaults apply
@@ -187,6 +190,10 @@ func parse(values map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	stopIgnoredWatch, err := parseBool("HAL_V1_STOP_IGNORED_WATCH_ENABLED", value(values, "HAL_V1_STOP_IGNORED_WATCH_ENABLED", "false"))
+	if err != nil {
+		return Config{}, err
+	}
 	docsEnabled, err := parseBool("API_DOCS_ENABLED", value(values, "API_DOCS_ENABLED", "false"))
 	if err != nil {
 		return Config{}, err
@@ -200,7 +207,7 @@ func parse(values map[string]string) (Config, error) {
 		OCPPListenPort: ocppPort, OCPPListenPath: value(values, "OCPP_LISTEN_PATH", defaultOCPPListenPath), OCPPHeartbeatIntervalSeconds: heartbeat, OCPPMeterSampleIntervalSeconds: meterSampleInterval, OCPPConfigurationReconcileTimeoutSeconds: reconcileTimeout, OCPPVendorConfigurationProfile: vendorProfile, OCPPVendorConfigurationVendor: vendorProfileVendor,
 		LogLevel:    level,
 		DatabaseURL: value(values, "DATABASE_URL", ""), DBName: value(values, "DB_NAME", ""), DBUser: value(values, "DB_USER", ""), DBPassword: value(values, "DB_PASSWORD", ""), DBHost: value(values, "DB_HOST", defaultDBHost), DBPort: dbPort, DBSSLMode: value(values, "DB_SSLMODE", defaultDBSSLMode),
-		V1CMSBearerToken: value(values, "HAL_V1_CMS_BEARER_TOKEN", ""), V1FactDeliveryEnabled: factDelivery, V1CMSFactsURL: value(values, "HAL_V1_CMS_FACTS_URL", ""), V1CMSFactsBearerToken: value(values, "HAL_V1_CMS_FACT_BEARER_TOKEN", ""), V1TraceDeliveryEnabled: traceDelivery, V1CMSTraceURL: value(values, "HAL_V1_CMS_TRACE_URL", ""), V1CMSTraceBearerToken: value(values, "HAL_V1_CMS_TRACE_BEARER_TOKEN", ""), V1TraceRetentionDays: traceRetentionDays, V1TraceRetentionIntervalSeconds: traceRetentionInterval, MigrationApplicationRole: strings.TrimSpace(value(values, "HAL_MIGRATION_APPLICATION_ROLE", "")), APIDocsEnabled: docsEnabled,
+		V1CMSBearerToken: value(values, "HAL_V1_CMS_BEARER_TOKEN", ""), V1FactDeliveryEnabled: factDelivery, V1CMSFactsURL: value(values, "HAL_V1_CMS_FACTS_URL", ""), V1CMSFactsBearerToken: value(values, "HAL_V1_CMS_FACT_BEARER_TOKEN", ""), V1TraceDeliveryEnabled: traceDelivery, V1CMSTraceURL: value(values, "HAL_V1_CMS_TRACE_URL", ""), V1CMSTraceBearerToken: value(values, "HAL_V1_CMS_TRACE_BEARER_TOKEN", ""), V1TraceRetentionDays: traceRetentionDays, V1TraceRetentionIntervalSeconds: traceRetentionInterval, MigrationApplicationRole: strings.TrimSpace(value(values, "HAL_MIGRATION_APPLICATION_ROLE", "")), APIDocsEnabled: docsEnabled, V1StopIgnoredWatchEnabled: stopIgnoredWatch,
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err

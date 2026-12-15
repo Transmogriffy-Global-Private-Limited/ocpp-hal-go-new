@@ -10,15 +10,29 @@ import (
 func TestLoadDefaultsOnlyAbsentValues(t *testing.T) {
 	withTempWorkingDirectory(t)
 	configureValidRuntime(t)
-	for _, key := range []string{"OCPP_LISTEN_PORT", "OCPP_HEARTBEAT_INTERVAL_SECONDS", "HAL_V1_FACT_DELIVERY_ENABLED", "API_DOCS_ENABLED", "LOG_LEVEL"} {
+	for _, key := range []string{"OCPP_LISTEN_PORT", "OCPP_HEARTBEAT_INTERVAL_SECONDS", "HAL_V1_FACT_DELIVERY_ENABLED", "API_DOCS_ENABLED", "HAL_V1_STOP_IGNORED_WATCH_ENABLED", "LOG_LEVEL"} {
 		unsetEnvironment(t, key)
 	}
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OCPPListenPort != defaultOCPPListenPort || cfg.OCPPHeartbeatIntervalSeconds != defaultHeartbeatIntervalSeconds || cfg.V1FactDeliveryEnabled || cfg.APIDocsEnabled || cfg.LogLevel.String() != "INFO" {
+	if cfg.OCPPListenPort != defaultOCPPListenPort || cfg.OCPPHeartbeatIntervalSeconds != defaultHeartbeatIntervalSeconds || cfg.V1FactDeliveryEnabled || cfg.APIDocsEnabled || cfg.V1StopIgnoredWatchEnabled || cfg.LogLevel.String() != "INFO" {
 		t.Fatalf("unexpected defaults: %#v", cfg)
+	}
+}
+
+func TestLoadStopIgnoredWatchIsStrictBoolean(t *testing.T) {
+	withTempWorkingDirectory(t)
+	configureValidRuntime(t)
+	t.Setenv("HAL_V1_STOP_IGNORED_WATCH_ENABLED", "true")
+	cfg, err := Load()
+	if err != nil || !cfg.V1StopIgnoredWatchEnabled {
+		t.Fatalf("cfg=%v err=%v", cfg.V1StopIgnoredWatchEnabled, err)
+	}
+	t.Setenv("HAL_V1_STOP_IGNORED_WATCH_ENABLED", "yes")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HAL_V1_STOP_IGNORED_WATCH_ENABLED") {
+		t.Fatalf("error=%v, want strict boolean validation", err)
 	}
 }
 
