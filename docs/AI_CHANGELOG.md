@@ -1,5 +1,23 @@
 # AI-assisted changelog
 
+## 2026-12-15 - Re-send a stop the charger accepted but kept charging through
+
+- Migration `024` adds acceptance evidence to `v1_stop_workflows`
+  (`accepted_at`, `accepted_meter_wh`, `watch_meter_wh`, `ignored_resends`,
+  `ignored_at`). The lifecycle pass re-sends an `OCPP_ACCEPTED` stop of an open
+  transaction when the meter rose 20 Wh or more since the latest acceptance,
+  90 s after the first acceptance and 60 s after each re-send, at most 3
+  times; a further rise marks it `stop_ignored` and nothing more is sent. STOP
+  `command.updated` facts gain `stop_accepted_at` and `stop_accepted_meter_wh`
+  after the first acceptance. A rejection after an acceptance is no longer
+  retried by a meter cap or deadline.
+- `cpconsole`: `policy remote-stop ignore [count]` and `policy stop-message
+  drop` model the faulty chargers.
+- Verification: 5 new PostgreSQL integration tests and config tests; full
+  suite green on PG16 (`TZ=Asia/Kolkata`); 7 of 8 guard mutations caught (the
+  completed-transaction SQL guard is defence in depth behind the locked Go
+  check). Not deployed.
+
 ## 2026-12-14 - Close four old work items
 
 - Moved WI-20260810 (v1 first vertical), WI-20260826 (customer limits),

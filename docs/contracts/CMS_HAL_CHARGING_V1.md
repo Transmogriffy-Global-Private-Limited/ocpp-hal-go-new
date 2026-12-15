@@ -451,6 +451,14 @@ needs result evidence for recovery. Its payload contains:
 The standard envelope remains required. A command fact never changes start or
 completion truth by itself.
 
+Additive since 2026-12-15, STOP commands only: once the charger has accepted
+the transaction's stop at least once, every later STOP `command.updated` also
+carries `stop_accepted_at` (UTC) and `stop_accepted_meter_wh`, the time and
+latest accepted meter of that first acceptance. They never change. A STOP fact
+whose `last_error_category` is `stop_ignored` means the charger accepted the
+stop but kept charging through every re-send (see Stop re-send while the
+charger keeps charging). CMS may ignore both; facts without them stay valid.
+
 ### 8.5 `transaction.meter`
 
 `transaction.meter` is required for the first vertical slice whenever HAL
@@ -1055,3 +1063,27 @@ STOP commands keep their `OCPP_REJECTED` state; only commands still waiting
 (the new one) take the next delivery result through `command.updated`. A
 completed transaction is never re-armed. `OCPP_ACCEPTED`, `AMBIGUOUS` and
 in-flight workflows are not changed by a new stop reason.
+
+Since 2026-12-15, a rejection that follows an earlier `Accepted` for the same
+workflow is not re-armed by an automatic condition: the charger then no longer
+knows the transaction. An explicit CMS stop still re-arms it.
+
+## Stop re-send while the charger keeps charging
+
+Decided 2026-12-15 (owner-approved, CMS ADR 0018 rule 23). A charger can answer
+`RemoteStopTransaction` with `Accepted` and keep charging without sending
+`StopTransaction`. On each acceptance HAL records the latest accepted meter
+(the first acceptance is kept as `accepted_at`/`accepted_meter_wh`, migration
+`024`). In its lifecycle pass HAL returns an `OCPP_ACCEPTED` workflow of an
+open transaction to `PERSISTED` when the meter rose by at least 20 Wh since the
+latest acceptance and the acceptance is at least 90 seconds old (60 seconds
+after a re-send). The workflow's `last_error_category` is `rearmed`; linked
+STOP commands still `OCPP_ACCEPTED` return to `PERSISTED` with a
+`command.updated` fact, and the ordinary claim sends the same OCPP transaction
+ID. After 3 such re-sends, a further rise marks the workflow ignored
+(`ignored_at`, `last_error_category` `stop_ignored`, state stays
+`OCPP_ACCEPTED`); its STOP commands emit `command.updated` with that category
+and the first acceptance meter, and nothing more is sent. A meter that stays
+flat is never acted on: that charger has most likely ended the transaction and
+lost its end message, which CMS handles. `StopTransaction` completes the
+transaction at any point, as always.

@@ -75,7 +75,10 @@ outside this work.
   re-arm section. Decided 2026-12-09: a RemoteStop the charger rejected is
   sent again for a new stop reason (a CMS stop at once; an automatic limit
   after 60 s and under 5 attempts), under the contract's stop re-send after a
-  rejection section.
+  rejection section. Decided 2026-12-15: an accepted RemoteStop is re-sent (at
+  most 3 times) while the meter keeps rising, then reported to CMS as
+  `stop_ignored`, under the contract's stop re-send while the charger keeps
+  charging section.
 - CMS to HAL is synchronous authenticated HTTP command/query. HAL to CMS is
   durable-outbox-backed authenticated HTTP delivery of versioned HAL facts with
   fact identity, dedupe, retry, and reconciliation. No v1 broker is introduced.
