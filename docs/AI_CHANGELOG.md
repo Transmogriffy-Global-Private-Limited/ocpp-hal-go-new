@@ -16,7 +16,7 @@
 - Verification: 5 new PostgreSQL integration tests and config tests; full
   suite green on PG16 (`TZ=Asia/Kolkata`); 7 of 8 guard mutations caught (the
   completed-transaction SQL guard is defence in depth behind the locked Go
-  check). Not deployed.
+  check). Deployed to VPS2 on 2026-12-15 (owner report).
 
 ## 2026-12-14 - Close four old work items
 

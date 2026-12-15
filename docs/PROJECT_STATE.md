@@ -279,10 +279,10 @@ only exposes the authenticated v1 service boundary.
   `OCPP_REJECTED` stop is re-armed by a new stop reason: a CMS stop at once,
   an automatic limit after 60 s and under 5 attempts; see the contract's stop
   re-send after a rejection section. Neither re-arm needs a migration.
-  Built 2026-12-15 on `anubhab-claude`, not deployed: an `OCPP_ACCEPTED` stop
+  Since 2026-12-15 (live on VPS2) an `OCPP_ACCEPTED` stop
   whose meter keeps rising is re-sent up to 3 times, then reported as
   `stop_ignored` (contract section "Stop re-send while the charger keeps
-  charging"); it needs migration `024`.
+  charging"), with migration `024`.
 
 - The v1 HTTP boundary now requires canonical nonzero UUIDs for mutation
   headers and identities, rejects trailing JSON values, validates mappings

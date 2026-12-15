@@ -132,9 +132,9 @@ Completed in this slice:
   is live on VPS2 since 2026-12-10:
   `docs/work/archive/WI-20261209-stop-resend-after-rejection.md`.
 - Stop re-send while the charger keeps charging (owner-approved 2026-12-15,
-  CMS ADR 0018 rule 23): built on `anubhab-claude`, migration `024`, awaiting
-  merge, deploy and real-charger checks:
-  `docs/work/active/WI-20261215-stop-resend-while-charging.md`.
+  CMS ADR 0018 rule 23, migration `024`) is live on VPS2 since 2026-12-15;
+  real-charger checks pending:
+  `docs/work/archive/WI-20261215-stop-resend-while-charging.md`.
 
 ## Next Approved Work
 

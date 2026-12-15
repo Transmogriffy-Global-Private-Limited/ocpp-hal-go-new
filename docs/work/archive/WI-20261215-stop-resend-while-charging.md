@@ -1,6 +1,6 @@
 # WI-20261215-stop-resend-while-charging
 
-Status: In Progress
+Status: Complete
 Owner: Claude (for Anubhab)
 Collaborators: CMS (ev-cms-backend-new) consumes the new fact fields
 Started: 2026-12-15
@@ -53,7 +53,8 @@ binary ignores them, so rollback keeps the migration.
 
 ## Current state
 
-Built on `anubhab-claude`; not merged or deployed.
+Merged to `main` (2bc45de) and live on VPS2 since 2026-12-15 (owner report).
+Real-charger checks R1-R5 not yet reported.
 
 ## Verification
 
@@ -65,3 +66,7 @@ tests, full suite on PG16. Real-charger checks R1-R5 pending.
 Apply `024` with `cmd/migrate -file` before starting the new binary.
 
 ## Completion
+
+Completed 2026-12-15: merged to `main` at 2bc45de, migration `024` applied and
+deployed to VPS2, with the CMS companion change (ev-cms-backend-new
+`0656077`, migration `000101`).
