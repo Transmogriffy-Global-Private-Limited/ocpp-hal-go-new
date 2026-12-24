@@ -36,6 +36,10 @@ For a hosted TLS endpoint:
 .\builds\cpconsole.exe -id CP-SIM-001 -url wss://ocpp.example.com
 ```
 
+For a charger created in the CMS, `-id` is its OCPP identity: the last part of
+the connection address shown in the CPO portal. It is not the public charger ID
+on the QR code, which newer chargers cannot connect with.
+
 The ID must be enrolled as an enabled v1 mapping in the target HAL. An unmapped
 or disabled identity is rejected during the WebSocket handshake, exactly as
 unknown hardware should be.
