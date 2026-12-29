@@ -54,7 +54,7 @@ func newStopRearmTestHAL(spy *stopRearmStoreSpy) *HAL {
 func TestStopRearmWaitsForGraceThenRunsOncePerConnection(t *testing.T) {
 	spy := &stopRearmStoreSpy{}
 	h := newStopRearmTestHAL(spy)
-	first, _ := h.connections.register("CP-A", "k1", "addr")
+	first, _ := h.connections.register("CP-A", "k1", "addr", "")
 	h.rearmAmbiguousV1Stops(context.Background())
 	if spy.callCount() != 0 {
 		t.Fatal("re-arm ran inside the grace period")
@@ -70,7 +70,7 @@ func TestStopRearmWaitsForGraceThenRunsOncePerConnection(t *testing.T) {
 		t.Fatalf("call=%#v", call)
 	}
 	// A new connection (new generation) gets its own pass after its own grace.
-	h.connections.register("CP-A", "k2", "addr")
+	h.connections.register("CP-A", "k2", "addr", "")
 	h.rearmAmbiguousV1Stops(context.Background())
 	if spy.callCount() != 1 {
 		t.Fatal("re-arm ran inside the new connection's grace")
@@ -85,7 +85,7 @@ func TestStopRearmWaitsForGraceThenRunsOncePerConnection(t *testing.T) {
 func TestStopRearmRetriesAfterFailureAndFullBatch(t *testing.T) {
 	spy := &stopRearmStoreSpy{fail: true}
 	h := newStopRearmTestHAL(spy)
-	h.connections.register("CP-B", "k1", "addr")
+	h.connections.register("CP-B", "k1", "addr", "")
 	time.Sleep(60 * time.Millisecond)
 	h.rearmAmbiguousV1Stops(context.Background())
 	h.rearmAmbiguousV1Stops(context.Background())

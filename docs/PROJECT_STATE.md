@@ -1,5 +1,19 @@
 # Project State
 
+## 2026-12-29 - Newest charger connection wins (source only)
+
+- A charger's newest connection replaces its older open one at once, with no
+  limit on how often. Before, HAL refused the new one until the old one timed
+  out (up to 60 seconds), and `/ID` and `/ID/serial` of one charger could be
+  open side by side.
+- HAL runs its own socket layer; two faults of the previous one (a freeze of
+  every charger, and a crash under load) are fixed.
+- Facts leave as fast as CMS takes them instead of one every 2 seconds.
+- `/ID/serial` works only when `OCPP_LISTEN_PATH` allows more than one part
+  (the default `/{ws:.*}` does, `/{ws}` does not).
+- Not deployed. Not tried with a physical charger. See
+  `docs/work/active/WI-20261229-newest-connection-alert-settings.md`.
+
 ## 2026-09-21 - Charger-operation delivery liveness source hardening
 
 - HAL startup converts `DELIVERY_ATTEMPTED` operation rows to

@@ -17,10 +17,12 @@ type connectionTracker struct {
 }
 
 type connectionRecord struct {
-	ChargerID   string
-	Key         string
-	Generation  uint64
-	RemoteAddr  string
+	ChargerID  string
+	Key        string
+	Generation uint64
+	RemoteAddr string
+	// PathSerial is the serial in the connection address, if it had one.
+	PathSerial  string
 	ConnectedAt time.Time
 }
 
@@ -30,7 +32,7 @@ func newConnectionTracker() *connectionTracker {
 	}
 }
 
-func (t *connectionTracker) register(chargerID string, key string, remoteAddr string) (connectionRecord, *connectionRecord) {
+func (t *connectionTracker) register(chargerID string, key string, remoteAddr string, pathSerial string) (connectionRecord, *connectionRecord) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -41,6 +43,7 @@ func (t *connectionTracker) register(chargerID string, key string, remoteAddr st
 		Key:         key,
 		Generation:  t.next,
 		RemoteAddr:  remoteAddr,
+		PathSerial:  pathSerial,
 		ConnectedAt: time.Now().UTC(),
 	}
 

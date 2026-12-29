@@ -96,7 +96,7 @@ func (h *HAL) DispatchV1ChargerOperation(ctx context.Context, cmsOperationID str
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if _, connected := h.connections.current(h.canonicalIdentity(op.ChargerOCPPIdentity)); !connected {
+	if _, connected := h.connections.current(op.ChargerOCPPIdentity); !connected {
 		return op, nil, false, nil
 	}
 	if traces, ok := h.v1Store.(store.V1TraceStore); ok && op.TraceID != "" {
@@ -125,9 +125,8 @@ func (h *HAL) dispatchPendingV1ChargerOperationsForCharger(ctx context.Context, 
 	if h == nil || h.v1Store == nil {
 		return nil
 	}
-	chargerOCPPIdentity = h.canonicalIdentity(chargerOCPPIdentity)
 	return recoverDispatchableV1ChargerOperations(ctx, h.operationRecoveryCtx, h.v1Store, h, chargerOCPPIdentity, func(operation *store.V1ChargerOperation) bool {
-		_, connected := h.connections.current(h.canonicalIdentity(operation.ChargerOCPPIdentity))
+		_, connected := h.connections.current(operation.ChargerOCPPIdentity)
 		return connected
 	}, h.logger)
 }
@@ -367,7 +366,6 @@ const (
 )
 
 func (h *HAL) HandleV1MeterValues(chargePointID string, request *core.MeterValuesRequest) meterPersistenceResult {
-	chargePointID = h.canonicalIdentity(chargePointID)
 	if h.v1Store == nil || request.TransactionId == nil || *request.TransactionId <= 0 {
 		return meterIgnored
 	}
@@ -411,7 +409,6 @@ func (h *HAL) HandleV1MeterValues(chargePointID string, request *core.MeterValue
 }
 
 func (h *HAL) HandleV1StopTransaction(chargePointID string, request *core.StopTransactionRequest) bool {
-	chargePointID = h.canonicalIdentity(chargePointID)
 	if h.v1Store == nil || request.TransactionId <= 0 {
 		return false
 	}

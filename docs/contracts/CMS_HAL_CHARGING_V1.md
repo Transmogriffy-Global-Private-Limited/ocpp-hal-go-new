@@ -578,7 +578,14 @@ truth.
 }
 ```
 
-Every field is required. HAL publishes an operational fact only for a charger
+Every field above is required. One more field is optional:
+`replaced_open_connection` is `true` on the `ONLINE` fact of a connection that
+took over from an older connection of the same charger that was still open. HAL
+leaves the field out otherwise, and never sends it as `true` with another
+state. CMS uses it only to tell the office about a charger that keeps doing
+so. It must never block, delay, or refuse a charger because of it.
+
+HAL publishes an operational fact only for a charger
 that maps to exactly one CMS charger and CPO. The connection-generation guard
 must make an obsolete same-process disconnect a no-op before it can create an
 `OFFLINE` fact; CMS relies on durable `connection_sequence` rather than

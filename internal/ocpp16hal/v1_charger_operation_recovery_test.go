@@ -310,8 +310,8 @@ func TestV1ChargerOperationRecoveryRespectsCancellation(t *testing.T) {
 
 func TestV1ChargerOperationRecoveryRotatesActiveConnections(t *testing.T) {
 	hal := New(state.NewRegistry(), &lifecycleRecoveryStoreSpy{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	hal.connections.register("charger-b", "key-b", "")
-	hal.connections.register("charger-a", "key-a", "")
+	hal.connections.register("charger-b", "key-b", "", "")
+	hal.connections.register("charger-a", "key-a", "", "")
 	want := []string{"charger-a", "charger-b", "charger-a"}
 	for _, expected := range want {
 		identity, ok := hal.nextV1ChargerOperationRecoveryIdentity()
@@ -324,7 +324,7 @@ func TestV1ChargerOperationRecoveryRotatesActiveConnections(t *testing.T) {
 func TestEnforceV1DeadlinesDoesNotRecoverChargerOperations(t *testing.T) {
 	operations := &lifecycleRecoveryStoreSpy{}
 	hal := New(state.NewRegistry(), operations, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	hal.connections.register("charger-a", "key-a", "")
+	hal.connections.register("charger-a", "key-a", "", "")
 	if err := hal.EnforceV1Deadlines(context.Background()); err != nil {
 		t.Fatal(err)
 	}

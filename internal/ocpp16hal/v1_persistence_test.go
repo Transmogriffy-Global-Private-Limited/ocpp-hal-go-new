@@ -32,10 +32,8 @@ func (s *bootEvidenceStore) RecordV1BootEvidence(_ context.Context, identity str
 func TestBootMetadataIsRecordedAsEvidenceWithoutChangingCanonicalIdentity(t *testing.T) {
 	s := &bootEvidenceStore{}
 	h := New(state.NewRegistry(), s, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if !h.rememberWireIdentity("SN-1", "CP-1") {
-		t.Fatal("could not establish test identity alias")
-	}
-	confirmation, err := h.OnBootNotification("SN-1", &core.BootNotificationRequest{ChargePointVendor: "Vendor", ChargePointModel: "Model", ChargePointSerialNumber: "Boot-SN"})
+	h.connections.register("CP-1", "current", "127.0.0.1:1", "SN-1")
+	confirmation, err := h.OnBootNotification("CP-1", &core.BootNotificationRequest{ChargePointVendor: "Vendor", ChargePointModel: "Model", ChargePointSerialNumber: "Boot-SN"})
 	if err != nil || confirmation == nil || s.calls != 1 {
 		t.Fatalf("confirmation=%#v err=%v calls=%d", confirmation, err, s.calls)
 	}

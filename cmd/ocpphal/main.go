@@ -86,12 +86,14 @@ func main() {
 		go traceWorker.Start(workerCtx)
 	}
 
+	// Taken before the start: the library creates the channel on first use.
+	halErrors := hal.Errors()
 	go func() {
 		hal.Start(cfg.OCPPListenPort, cfg.OCPPListenPath)
 	}()
 
 	go func() {
-		for err := range hal.Errors() {
+		for err := range halErrors {
 			logger.Error("ocpp-go error", "error", err)
 		}
 	}()

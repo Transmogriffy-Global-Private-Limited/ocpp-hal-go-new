@@ -40,23 +40,3 @@ func TestParseChargerIdentityPathAcceptsOnlySupportedForms(t *testing.T) {
 		})
 	}
 }
-
-func TestWireIdentityAliasKeepsCanonicalIdentityAuthoritative(t *testing.T) {
-	h := &HAL{wiredIdentity: make(map[string]string)}
-	if !h.rememberWireIdentity("SN-1", "CP-1") {
-		t.Fatal("initial alias rejected")
-	}
-	if got := h.canonicalIdentity("SN-1"); got != "CP-1" {
-		t.Fatalf("canonical identity=%q", got)
-	}
-	if got := h.wireIdentityFor("CP-1"); got != "SN-1" {
-		t.Fatalf("wire identity=%q", got)
-	}
-	if h.rememberWireIdentity("SN-1", "CP-2") {
-		t.Fatal("ambiguous wire identity accepted")
-	}
-	h.forgetWireIdentity("SN-1")
-	if got := h.canonicalIdentity("SN-1"); got != "SN-1" {
-		t.Fatalf("forgotten alias canonical identity=%q", got)
-	}
-}

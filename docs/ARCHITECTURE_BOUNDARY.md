@@ -111,6 +111,17 @@ outside this work.
   durable generation baseline, and then lets the first new-process connection
   establish `ONLINE`. Durable connection sequence, not generation, orders CMS
   projection facts across process restarts.
+- One charger has one connection, and the newest one wins. A connection that
+  passed the mapping and serial check replaces an older open one of the same
+  charger, whichever address form (`/ID` or `/ID/serial`) either used. The
+  older one is closed (code 1008) and fully ended before the new one is
+  registered, so its callbacks and queued commands cannot touch the new one. A
+  refused connection never affects the open one. Reconnecting often is never a
+  reason to refuse, delay, or block a charger, because a charger on a poor
+  network does exactly that (owner decision, 2026-12-29).
+- HAL owns the OCPP socket layer (`internal/ocpp16hal/transport.go`); the OCPP
+  library still owns messages and dispatch. The library's own socket server
+  refuses a second connection and can block every charger on one dead socket.
 - An accepted OCPP Heartbeat from the current tracked connection is durable
   liveness evidence: it preserves `ONLINE` and generation, advances connection
   sequence, and publishes the corresponding fact. Heartbeat renewal cannot

@@ -14,11 +14,11 @@ import (
 
 func TestConnectionTrackerFencesSupersededDisconnect(t *testing.T) {
 	tracker := newConnectionTracker()
-	first, previous := tracker.register("CP-1", "first", "127.0.0.1:1")
+	first, previous := tracker.register("CP-1", "first", "127.0.0.1:1", "")
 	if first.Generation != 1 || previous != nil {
 		t.Fatalf("first registration=%#v previous=%#v", first, previous)
 	}
-	second, previous := tracker.register("CP-1", "second", "127.0.0.1:2")
+	second, previous := tracker.register("CP-1", "second", "127.0.0.1:2", "")
 	if second.Generation != 2 || previous == nil || previous.Generation != first.Generation {
 		t.Fatalf("second registration=%#v previous=%#v", second, previous)
 	}
@@ -39,7 +39,7 @@ func TestConnectionTrackerFencesSupersededDisconnect(t *testing.T) {
 
 func TestConnectionTrackerStartsNewProcessAtGenerationOne(t *testing.T) {
 	tracker := newConnectionTracker()
-	connection, previous := tracker.register("CP-1", "first", "127.0.0.1:1")
+	connection, previous := tracker.register("CP-1", "first", "127.0.0.1:1", "")
 	if connection.Generation != 1 || previous != nil {
 		t.Fatalf("new process registration=%#v previous=%#v", connection, previous)
 	}
@@ -63,7 +63,7 @@ func (s *heartbeatRenewalStore) RenewCurrentV1ChargerConnection(_ context.Contex
 func TestHeartbeatAcknowledgesRefreshableLivenessFailure(t *testing.T) {
 	store := &heartbeatRenewalStore{err: errors.New("database unavailable")}
 	hal := New(state.NewRegistry(), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	hal.connections.register("CP-1", "current", "127.0.0.1:1")
+	hal.connections.register("CP-1", "current", "127.0.0.1:1", "")
 	confirmation, err := hal.OnHeartbeat("CP-1", nil)
 	if err != nil || confirmation == nil || store.calls != 1 {
 		t.Fatalf("confirmation=%#v error=%v calls=%d", confirmation, err, store.calls)
@@ -76,7 +76,7 @@ type runtimeProjectionStore struct {
 	fail  bool
 }
 
-func (s *runtimeProjectionStore) RecordV1ChargerConnection(context.Context, string, int64, bool, time.Time) error {
+func (s *runtimeProjectionStore) RecordV1ChargerConnection(context.Context, string, int64, bool, bool, time.Time) error {
 	s.calls++
 	if s.fail {
 		s.fail = false
@@ -104,7 +104,7 @@ func TestPhysicalConnectionProjectionRetriesTheSameObservation(t *testing.T) {
 func TestHeartbeatRenewsOnlyCurrentTrackedConnection(t *testing.T) {
 	store := &heartbeatRenewalStore{}
 	hal := New(state.NewRegistry(), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	connection, _ := hal.connections.register("CP-1", "current", "127.0.0.1:1")
+	connection, _ := hal.connections.register("CP-1", "current", "127.0.0.1:1", "")
 
 	if _, err := hal.OnHeartbeat("CP-1", nil); err != nil {
 		t.Fatal(err)

@@ -26,16 +26,11 @@ func (h *HAL) validateIncomingCharger(chargePointID string, r *http.Request) boo
 		h.logger.Warn("rejected unmapped, disabled, or conflicting charge point", "charge_point_id", identity, "serial_present", serial != "", "error", err)
 		return false
 	}
-	if !h.rememberWireIdentity(chargePointID, identity) {
-		h.logger.Warn("rejected ambiguous charge point wire identity", "wire_charge_point_id", chargePointID, "charge_point_id", identity)
-		return false
-	}
 	return true
 }
 
 // parseChargerIdentityPath accepts exactly /{identity} or /{identity}/{serial}.
-// ocpp-go uses the final path segment as its connection ID, so the returned
-// canonical identity is retained separately from that wire implementation detail.
+// The first segment is the charger's identity and its connection ID.
 func parseChargerIdentityPath(request *http.Request, wireIdentity string) (identity, serial string, ok bool) {
 	if request == nil {
 		return "", "", false
@@ -61,40 +56,4 @@ func parseChargerIdentityPath(request *http.Request, wireIdentity string) (ident
 		serial = parts[1]
 	}
 	return identity, serial, true
-}
-
-func (h *HAL) rememberWireIdentity(wireIdentity, canonicalIdentity string) bool {
-	h.identityMu.Lock()
-	defer h.identityMu.Unlock()
-	if previous, exists := h.wiredIdentity[wireIdentity]; exists && previous != canonicalIdentity {
-		return false
-	}
-	h.wiredIdentity[wireIdentity] = canonicalIdentity
-	return true
-}
-
-func (h *HAL) canonicalIdentity(wireIdentity string) string {
-	h.identityMu.RLock()
-	defer h.identityMu.RUnlock()
-	if canonicalIdentity, exists := h.wiredIdentity[wireIdentity]; exists {
-		return canonicalIdentity
-	}
-	return wireIdentity
-}
-
-func (h *HAL) wireIdentityFor(canonicalIdentity string) string {
-	h.identityMu.RLock()
-	defer h.identityMu.RUnlock()
-	for wireIdentity, identity := range h.wiredIdentity {
-		if identity == canonicalIdentity {
-			return wireIdentity
-		}
-	}
-	return canonicalIdentity
-}
-
-func (h *HAL) forgetWireIdentity(wireIdentity string) {
-	h.identityMu.Lock()
-	delete(h.wiredIdentity, wireIdentity)
-	h.identityMu.Unlock()
 }

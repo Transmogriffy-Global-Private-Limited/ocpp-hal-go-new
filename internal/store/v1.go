@@ -410,7 +410,9 @@ type V1Store interface {
 	ClaimV1Facts(context.Context, time.Time, int) ([]V1Fact, error)
 	MarkV1FactDelivery(context.Context, string, string, int, bool, bool, string, time.Time) error
 	RequeueV1Fact(context.Context, string, string) error
-	RecordV1ChargerConnection(context.Context, string, int64, bool, time.Time) error
+	// RecordV1ChargerConnection saves that a connection opened or ended.
+	// replacedOpen says it took over from one that was still open.
+	RecordV1ChargerConnection(ctx context.Context, identity string, generation int64, online, replacedOpen bool, at time.Time) error
 	RenewCurrentV1ChargerConnection(context.Context, string, int64, time.Time) error
 	RecordV1ConnectorStatus(context.Context, V1ConnectorRuntime) error
 	RecordV1BootEvidence(context.Context, string, V1BootEvidence) error

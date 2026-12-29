@@ -61,7 +61,7 @@ func TestV1ChargerOperationRecoveryWorkerSeparatesSlowPassesFromDeadlines(t *tes
 func TestRunV1ChargerOperationRecoveryVisitsConnectedCharger(t *testing.T) {
 	operations := &lifecycleRecoveryStoreSpy{chargerOperationListed: make(chan struct{}, 1)}
 	hal := New(state.NewRegistry(), operations, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	hal.connections.register("charger-a", "key-a", "")
+	hal.connections.register("charger-a", "key-a", "", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

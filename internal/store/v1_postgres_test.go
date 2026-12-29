@@ -285,13 +285,13 @@ func TestV1PostgresStoreDurabilityAndRuntime(t *testing.T) {
 		t.Fatalf("transaction restart lookup=%#v err=%v", loaded, err)
 	}
 
-	if err = s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, true, now); err != nil {
+	if err = s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, true, false, now); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 2, true, now.Add(time.Second)); err != nil {
+	if err = s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 2, true, false, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, false, now.Add(2*time.Second)); err != nil {
+	if err = s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, false, false, now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.RecordV1ConnectorStatus(ctx, V1ConnectorRuntime{ChargerOCPPIdentity: input.ChargerOCPPIdentity, OCPPConnectorNumber: 1, Status: "Charging", ErrorCode: "NoError", ObservedAt: &now}); err != nil {
@@ -341,7 +341,7 @@ func TestV1ConnectionRuntimeRestartAcceptsNewProcessGeneration(t *testing.T) {
 	})
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 3, true, now); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 3, true, false, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ResetV1ConnectionRuntime(ctx); err != nil {
@@ -351,13 +351,13 @@ func TestV1ConnectionRuntimeRestartAcceptsNewProcessGeneration(t *testing.T) {
 	if err != nil || runtime.ConnectionState != "UNKNOWN" || runtime.ConnectionGeneration != 0 || runtime.ConnectionSequence != 2 {
 		t.Fatalf("startup reset runtime=%#v err=%v", runtime, err)
 	}
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, true, now.Add(time.Second)); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, true, false, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 2, true, now.Add(2*time.Second)); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 2, true, false, now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, false, now.Add(3*time.Second)); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, false, false, now.Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	runtime, err = s.GetV1ChargerRuntime(ctx, input.ChargerOCPPIdentity)
@@ -440,7 +440,7 @@ func TestV1CurrentConnectionRenewal(t *testing.T) {
 	})
 
 	first := time.Now().UTC().Truncate(time.Microsecond)
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, true, first); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, true, false, first); err != nil {
 		t.Fatal(err)
 	}
 	second := first.Add(time.Minute)
@@ -463,7 +463,7 @@ func TestV1CurrentConnectionRenewal(t *testing.T) {
 		t.Fatalf("older renewal changed runtime=%#v err=%v", runtime, err)
 	}
 
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, false, third.Add(time.Minute)); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, false, false, third.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RenewCurrentV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, third.Add(2*time.Minute)); err != nil {
@@ -474,7 +474,7 @@ func TestV1CurrentConnectionRenewal(t *testing.T) {
 		t.Fatalf("offline renewal runtime=%#v err=%v", runtime, err)
 	}
 
-	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 2, true, third.Add(3*time.Minute)); err != nil {
+	if err := s.RecordV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 2, true, false, third.Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RenewCurrentV1ChargerConnection(ctx, input.ChargerOCPPIdentity, 1, third.Add(4*time.Minute)); err != nil {

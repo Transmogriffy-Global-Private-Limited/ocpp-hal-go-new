@@ -50,9 +50,13 @@ func newOperationObserver(traces store.V1TraceStore, logger *slog.Logger) *opera
 	return &operationObserver{traces: traces, logger: logger, byRequest: map[uintptr]*observedOperation{}, byUnique: map[string]*observedOperation{}}
 }
 func newObservedCentralSystem(observer *operationObserver) ocpp16.CentralSystem {
-	transport := &observedWsServer{WsServer: ws.NewServer(), observer: observer}
-	dispatcher := &observedDispatcher{ServerDispatcher: ocppj.NewDefaultServerDispatcher(ocppj.NewFIFOQueueMap(0)), observer: observer}
-	endpoint := ocppj.NewServer(transport, dispatcher, nil, core.Profile, localauth.Profile, firmware.Profile, reservation.Profile, remotetrigger.Profile, smartcharging.Profile, logging.Profile, security.Profile, extendedtriggermessage.Profile, certificates.Profile, securefirmware.Profile)
+	transport := &observedWsServer{WsServer: newChargerTransport(), observer: observer}
+	queues := &markedQueues{ServerQueueMap: ocppj.NewFIFOQueueMap(0), marks: map[string]chan struct{}{}}
+	dispatcher := &observedDispatcher{ServerDispatcher: ocppj.NewDefaultServerDispatcher(queues), observer: observer, queues: queues}
+	// The library only locks its own state for its own dispatcher type. Ours
+	// wraps it, so the lock must be passed in, or two chargers at the same
+	// moment end the process with "concurrent map writes".
+	endpoint := ocppj.NewServer(transport, dispatcher, ocppj.NewServerState(&sync.RWMutex{}), core.Profile, localauth.Profile, firmware.Profile, reservation.Profile, remotetrigger.Profile, smartcharging.Profile, logging.Profile, security.Profile, extendedtriggermessage.Profile, certificates.Profile, securefirmware.Profile)
 	return ocpp16.NewCentralSystem(endpoint, transport)
 }
 func requestKey(request ocpp.Request) uintptr {
@@ -207,6 +211,53 @@ func (s *observedWsServer) SetMessageHandler(handler func(ws.Channel, []byte) er
 type observedDispatcher struct {
 	ocppj.ServerDispatcher
 	observer *operationObserver
+	queues   *markedQueues
+}
+
+// markedQueues tells when the library's single sending loop has reached a
+// mark, which means it has handled everything queued before that mark.
+type markedQueues struct {
+	ocppj.ServerQueueMap
+	mu    sync.Mutex
+	next  uint64
+	marks map[string]chan struct{}
+}
+
+func (q *markedQueues) Get(id string) (ocppj.RequestQueue, bool) {
+	q.mu.Lock()
+	if reached, ok := q.marks[id]; ok {
+		close(reached)
+		delete(q.marks, id)
+	}
+	q.mu.Unlock()
+	return q.ServerQueueMap.Get(id)
+}
+
+func (q *markedQueues) mark() (string, <-chan struct{}) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.next++
+	// A charger identity cannot contain a slash.
+	id, reached := fmt.Sprintf("/mark/%d", q.next), make(chan struct{})
+	q.marks[id] = reached
+	return id, reached
+}
+
+// DeleteClient returns only after the sending loop has dropped the charger's
+// old command. Without that, a connection that follows at once inherits the
+// old command's wait and its own commands get stuck behind it.
+func (d *observedDispatcher) DeleteClient(clientID string) {
+	d.ServerDispatcher.DeleteClient(clientID)
+	if !d.ServerDispatcher.IsRunning() {
+		return
+	}
+	id, reached := d.queues.mark()
+	d.ServerDispatcher.DeleteClient(id)
+	select {
+	case <-reached:
+	case <-time.After(readerWait):
+		// Only when the server is stopping.
+	}
 }
 
 func (d *observedDispatcher) SendRequest(clientID string, bundle ocppj.RequestBundle) error {
@@ -345,7 +396,7 @@ func (h *HAL) DispatchChargerOperation(ctx context.Context, operation *store.V1C
 	default:
 		return "", nil, fmt.Errorf("unsupported charger operation %q", operation.Kind)
 	}
-	chargerID := h.wireIdentityFor(operation.ChargerOCPPIdentity)
+	chargerID := operation.ChargerOCPPIdentity
 	h.operationObserver.register(request, operation)
 	result := make(chan struct {
 		status        string

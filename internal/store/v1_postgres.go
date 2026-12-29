@@ -611,7 +611,7 @@ func (s *PostgresStore) BeginV1CommandDelivery(ctx context.Context, cmsCommandID
 	return s.GetV1Command(ctx, cmsCommandID)
 }
 
-func (s *PostgresStore) RecordV1ChargerConnection(ctx context.Context, identity string, generation int64, online bool, at time.Time) error {
+func (s *PostgresStore) RecordV1ChargerConnection(ctx context.Context, identity string, generation int64, online, replacedOpen bool, at time.Time) error {
 	state := "OFFLINE"
 	if online {
 		state = "ONLINE"
@@ -648,7 +648,11 @@ func (s *PostgresStore) RecordV1ChargerConnection(ctx context.Context, identity 
 	if err := tx.QueryRowContext(ctx, `SELECT connection_sequence FROM v1_charger_runtime WHERE charger_ocpp_identity=$1`, identity).Scan(&sequence); err != nil {
 		return err
 	}
-	if err := s.insertV1FactTx(ctx, tx, "charger.connection.updated", identity, &sequence, at, v1ConnectionFact(cpoID, chargerID, identity, state, generation, sequence, at)); err != nil {
+	fact := v1ConnectionFact(cpoID, chargerID, identity, state, generation, sequence, at)
+	if online && replacedOpen {
+		fact["replaced_open_connection"] = true
+	}
+	if err := s.insertV1FactTx(ctx, tx, "charger.connection.updated", identity, &sequence, at, fact); err != nil {
 		return err
 	}
 	return tx.Commit()

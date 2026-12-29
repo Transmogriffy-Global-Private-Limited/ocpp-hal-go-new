@@ -1,5 +1,28 @@
 # AI-assisted changelog
 
+## 2026-12-29 - Newest charger connection wins; two socket faults; faster facts
+
+- `internal/ocpp16hal/transport.go` replaces the OCPP library's socket server.
+  A charger's newest connection replaces its older open one, for both address
+  forms, with no limit on how often. The `ONLINE` fact then carries
+  `replaced_open_connection: true`. The wire-identity map is gone: a socket is
+  known by its charger identity.
+- Fixed: a socket that died while HAL wrote to it could block the library's
+  global lock, after which HAL answered no charger until a restart.
+- Fixed: the OCPP server state had no lock, so busy chargers could crash HAL
+  with `concurrent map writes`.
+- Fixed: fact delivery sent one fact per 2-second tick, 30 a minute for the
+  whole HAL. It now empties the queue on each tick, still one at a time, and
+  waits for the next tick when CMS does not take a fact.
+- No migration and no new setting. Deploy the CMS with migration `000117`
+  first; an older CMS ignores the new field.
+- Verification: `go vet`; unit tests also with `-race`; store and integration
+  tests on PG16 (`TestV1ManualStopContractLifecycleAndFactDelivery` skipped, it
+  needs an opt-in variable). CMS, HAL and a simulated charger together: three
+  replacements during a charge, one correct bill, 120 reconnects in a row with
+  none refused, also with a race-detector build and with the previous CMS. Not
+  deployed; no physical charger.
+
 ## 2026-12-15 - Re-send a stop the charger accepted but kept charging through
 
 - Migration `024` adds acceptance evidence to `v1_stop_workflows`
