@@ -206,3 +206,57 @@ func mustReadBody(t *testing.T, request *http.Request) []byte {
 	}
 	return body
 }
+
+// queuedFactStore hands out each due fact once, like the durable outbox.
+type queuedFactStore struct {
+	fakeFactDeliveryStore
+	due []store.V1Fact
+}
+
+func (s *queuedFactStore) ClaimV1Facts(context.Context, time.Time, int) ([]store.V1Fact, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.due) == 0 {
+		return nil, nil
+	}
+	fact := s.due[0]
+	s.due = s.due[1:]
+	return []store.V1Fact{fact}, nil
+}
+
+func TestWorkerEmptiesTheQueueWithoutWaitingBetweenFacts(t *testing.T) {
+	received := 0
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received++
+		if received == 3 { // refused for good: must not hold up the others
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer receiver.Close()
+	queue := &queuedFactStore{}
+	for range 200 {
+		queue.due = append(queue.due, testFact())
+	}
+	worker := &Worker{store: queue, client: receiver.Client(), url: receiver.URL, token: "test-token"}
+	worker.drain(context.Background())
+	if received != 200 || len(queue.marks) != 200 {
+		t.Fatalf("received=%d marks=%d, want 200", received, len(queue.marks))
+	}
+}
+
+func TestWorkerWaitsWhenCMSDoesNotTakeAFact(t *testing.T) {
+	received := 0
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer receiver.Close()
+	queue := &queuedFactStore{due: []store.V1Fact{testFact(), testFact(), testFact()}}
+	worker := &Worker{store: queue, client: receiver.Client(), url: receiver.URL, token: "test-token"}
+	worker.drain(context.Background())
+	if received != 1 {
+		t.Fatalf("received=%d, want 1 until the next tick", received)
+	}
+}

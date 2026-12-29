@@ -51,9 +51,7 @@ func (w *Worker) Start(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
-		if err := w.RunOnce(ctx); err != nil {
-			w.logger.Warn("v1 fact delivery pass failed", "error", err)
-		}
+		w.drain(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -62,34 +60,63 @@ func (w *Worker) Start(ctx context.Context) {
 	}
 }
 
+// drain delivers due facts one after another until none is left. One fact per
+// tick would cap the whole HAL at 30 facts a minute, so a few charges, or one
+// charger that keeps reconnecting, would hold up the facts of every charger.
+// It stops at the first fact CMS did not take, and the next tick tries again.
+func (w *Worker) drain(ctx context.Context) {
+	for ctx.Err() == nil {
+		settled, err := w.deliverDue(ctx)
+		if err != nil {
+			w.logger.Warn("v1 fact delivery pass failed", "error", err)
+			return
+		}
+		if !settled {
+			return
+		}
+	}
+}
+
+// RunOnce makes one delivery pass.
 func (w *Worker) RunOnce(ctx context.Context) error {
 	if w == nil {
 		return nil
 	}
+	_, err := w.deliverDue(ctx)
+	return err
+}
+
+// deliverDue reports whether it claimed a fact and settled it: CMS took it, or
+// refused it for good.
+func (w *Worker) deliverDue(ctx context.Context) (bool, error) {
 	// One active delivery keeps the 30-second durable lease comfortably ahead
 	// of the 15-second HTTP timeout. Parallelism can be raised only with an
 	// explicit lease-budget review.
 	facts, err := w.store.ClaimV1Facts(ctx, time.Now().UTC(), 1)
 	if err != nil {
-		return err
+		return false, err
 	}
+	settled := len(facts) > 0
 	var deliveryErrors []error
 	for _, fact := range facts {
-		if err := w.deliver(ctx, fact); err != nil {
+		done, err := w.deliver(ctx, fact)
+		if err != nil {
 			deliveryErrors = append(deliveryErrors, err)
 		}
+		settled = settled && done
 	}
-	return errors.Join(deliveryErrors...)
+	return settled, errors.Join(deliveryErrors...)
 }
 
-func (w *Worker) deliver(ctx context.Context, fact store.V1Fact) error {
+// deliver reports whether the fact needs no other attempt.
+func (w *Worker) deliver(ctx context.Context, fact store.V1Fact) (bool, error) {
 	envelope, err := json.Marshal(fact.Envelope())
 	if err != nil {
-		return w.mark(ctx, fact, 0, false, true, "invalid durable fact payload", time.Now().UTC())
+		return true, w.mark(ctx, fact, 0, false, true, "invalid durable fact payload", time.Now().UTC())
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.url, bytes.NewReader(envelope))
 	if err != nil {
-		return w.mark(ctx, fact, 0, false, true, "invalid fact destination", time.Now().UTC())
+		return true, w.mark(ctx, fact, 0, false, true, "invalid fact destination", time.Now().UTC())
 	}
 	req.Header.Set("Authorization", "Bearer "+w.token)
 	req.Header.Set("Idempotency-Key", fact.FactID)
@@ -97,19 +124,19 @@ func (w *Worker) deliver(ctx context.Context, fact store.V1Fact) error {
 	req.Header.Set("X-Correlation-ID", fact.FactID)
 	response, err := w.client.Do(req)
 	if err != nil {
-		return w.mark(ctx, fact, 0, false, false, "transport failure", retryAt(fact.Retries))
+		return false, w.mark(ctx, fact, 0, false, false, "transport failure", retryAt(fact.Retries))
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNoContent {
-		return w.mark(ctx, fact, response.StatusCode, true, false, "", time.Now().UTC())
+		return true, w.mark(ctx, fact, response.StatusCode, true, false, "", time.Now().UTC())
 	}
 	receiverCode := readReceiverErrorCode(response.Body)
 	if response.StatusCode == 429 || response.StatusCode == 500 || response.StatusCode == 502 || response.StatusCode == 503 || response.StatusCode == 504 {
 		w.logReceiverResponse("v1 fact receiver returned a transient response", fact, response.StatusCode, receiverCode)
-		return w.mark(ctx, fact, response.StatusCode, false, false, receiverDeliveryDetail(response.StatusCode, receiverCode), retryAt(fact.Retries))
+		return false, w.mark(ctx, fact, response.StatusCode, false, false, receiverDeliveryDetail(response.StatusCode, receiverCode), retryAt(fact.Retries))
 	}
 	w.logReceiverResponse("v1 fact receiver requires reconciliation", fact, response.StatusCode, receiverCode)
-	return w.mark(ctx, fact, response.StatusCode, false, true, receiverDeliveryDetail(response.StatusCode, receiverCode), time.Now().UTC())
+	return true, w.mark(ctx, fact, response.StatusCode, false, true, receiverDeliveryDetail(response.StatusCode, receiverCode), time.Now().UTC())
 }
 
 func (w *Worker) mark(ctx context.Context, fact store.V1Fact, statusCode int, success, terminal bool, detail string, next time.Time) error {
